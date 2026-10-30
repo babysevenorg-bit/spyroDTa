@@ -1708,6 +1708,38 @@ async function main() {
       return;
     }
 
+    // Expand a short prompt into a detailed, actionable one ("magic wand").
+    // Works in both ask and build modes; runs server-side so the API key stays put.
+    if (req.url?.startsWith("/api/expand-prompt")) {
+      try {
+        const body = await readBody(req);
+        const short = String(body.prompt || "").trim();
+        const mode = body.mode === "build" ? "build" : "assistant";
+        if (!short) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "prompt required" }));
+          return;
+        }
+        const sys = mode === "build"
+          ? "You are a prompt engineer. Expand the user's short idea into a detailed, actionable build brief. Include: goal, target audience, features, tech stack (React/Next.js unless specified), styling, data model, and acceptance criteria. Keep it concise but complete. Output ONLY the expanded prompt, no preamble."
+          : "You are a prompt engineer. Expand the user's short question/idea into a clearer, more specific prompt that will get a better answer. Add context, constraints, and desired output format. Output ONLY the expanded prompt, no preamble.";
+        const messages = [
+          { role: "system", content: sys },
+          { role: "user", content: short },
+        ] as any;
+        let out = "";
+        for await (const chunk of provider.chat(messages, [], undefined)) {
+          if (chunk.type === "text") out += chunk.text;
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ expanded: out.trim() || short }));
+      } catch (err: any) {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: err?.message || String(err) }));
+      }
+      return;
+    }
+
     // Workspace services. These live outside /api/fs/* because they don't take
     // a single "path" — they scan or summarise the whole workspace.
     if (

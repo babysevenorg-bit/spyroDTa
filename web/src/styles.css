@@ -1163,6 +1163,32 @@ body {
   border: 1px solid var(--red);
 }
 
+.btn-wizard {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: linear-gradient(135deg, #6366f1, #a855f7);
+  color: #fff;
+  cursor: pointer;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn-wizard:hover:not(:disabled) {
+  transform: scale(1.08);
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.5);
+}
+
+.btn-wizard:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 .composer-controls {
   display: flex;
   align-items: center;

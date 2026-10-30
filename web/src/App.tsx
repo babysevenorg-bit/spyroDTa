@@ -546,6 +546,7 @@ export default function App() {
   }, [showUploadMenu]);
   const [viewPath, setViewPath] = useState<string | null>(null);
   const [input, setInput] = useState("");
+  const [expanding, setExpanding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   // "home" until the user actually starts something, then "chat".
   // "picker" asks once how to start; "home" is the idea box; "chat" is the thread.
@@ -1299,6 +1300,25 @@ export default function App() {
 
   const onPickImages = (files: FileList | null) => {
     if (files?.length) acceptFiles(files);
+  };
+
+  const expandPrompt = async () => {
+    const text = input.trim();
+    if (!text || expanding) return;
+    setExpanding(true);
+    try {
+      const res = await fetch("/api/expand-prompt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: text, mode: agent.workspace === "build" ? "build" : "assistant" }),
+      });
+      const data = await res.json();
+      if (data?.expanded) setInput(data.expanded);
+    } catch {
+      /* keep original */
+    } finally {
+      setExpanding(false);
+    }
   };
 
   const send = () => {
@@ -2096,15 +2116,26 @@ export default function App() {
                   <Icon name="stop" size={17} />
                 </button>
               ) : (
-                <button
-                  className="btn-send"
-                  onClick={send}
-                  disabled={uploadsPending || (!input.trim() && images.length === 0 && documents.length === 0)}
-                  title="Send message (Enter)"
-                  aria-label="Send message"
-                >
-                  <Icon name="send" size={18} />
-                </button>
+                <>
+                  <button
+                    className="btn-wizard"
+                    onClick={expandPrompt}
+                    disabled={expanding || !input.trim()}
+                    title="Magic wand: expand your prompt into a detailed brief"
+                    aria-label="Expand prompt"
+                  >
+                    {expanding ? "…" : "🪄"}
+                  </button>
+                  <button
+                    className="btn-send"
+                    onClick={send}
+                    disabled={uploadsPending || (!input.trim() && images.length === 0 && documents.length === 0)}
+                    title="Send message (Enter)"
+                    aria-label="Send message"
+                  >
+                    <Icon name="send" size={18} />
+                  </button>
+                </>
               )}
             </div>
           </div>
