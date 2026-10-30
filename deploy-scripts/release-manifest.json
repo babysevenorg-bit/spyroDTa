@@ -1,0 +1,27 @@
+{
+  "version": "0.2.26",
+  "date": "2026-10-26",
+  "repository": "lingzi3628-dot/spyro-releases",
+  "assets": {
+    "appImage": {
+      "name": "Spyro Studio-0.2.26-x86_64.AppImage",
+      "size": "146 MB",
+      "sha256": "f7ff3ad4af6c2bb9f3d49aaefd1d58b87b445c455fe843093e62a1ba89b94e43"
+    },
+    "debian": {
+      "name": "Spyro Studio-0.2.26-amd64.deb",
+      "size": "101 MB",
+      "sha256": "3a480bb92b6c5a4b4b9c3c19900589c02c05fb05925797ff1bd827fc2a2c3cca"
+    },
+    "windows": {
+      "name": "Spyro Studio-0.2.26-Setup.exe",
+      "size": "115 MB",
+      "sha256": "ed2b0236c587fe4550d4f4d547b93b73d9107accf0684139cdbd538df1c319b2"
+    },
+    "macos": {
+      "name": "Spyro Studio-0.2.26-x64.dmg",
+      "size": "135 MB",
+      "sha256": "11433b9fad1ee5d7b906e5778df1177d2c554d535787cc675455c4f6aa98873c"
+    }
+  }
+}

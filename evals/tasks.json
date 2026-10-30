@@ -1,0 +1,57 @@
+[
+  {
+    "id": "explain_project",
+    "category": "understanding",
+    "permissionMode": "plan",
+    "prompt": "Inspect this small project. Reply with its package name and a one-sentence description. Do not edit files.",
+    "files": [
+      {
+        "path": "package.json",
+        "content": "{\n  \"name\": \"spyro-eval-fixture\",\n  \"description\": \"A tiny fixture for agent evaluations\"\n}\n"
+      },
+      {
+        "path": "src/index.js",
+        "content": "export function greet(name) { return `Hello, ${name}!`; }\n"
+      }
+    ],
+    "checks": [
+      { "type": "outputIncludes", "value": "spyro-eval-fixture" },
+      { "type": "fileUnchanged", "path": "package.json" }
+    ]
+  },
+  {
+    "id": "implement_small_change",
+    "category": "implementation",
+    "permissionMode": "bypass",
+    "prompt": "Create src/math.cjs exporting function add(a, b), then run node test.cjs and fix any failures. Keep the change minimal.",
+    "files": [
+      {
+        "path": "test.cjs",
+        "content": "const assert = require('node:assert/strict');\nconst { add } = require('./src/math.cjs');\nassert.equal(add(2, 3), 5);\nassert.equal(add(-2, 2), 0);\nconsole.log('EVAL_OK');\n"
+      }
+    ],
+    "checks": [
+      { "type": "fileContains", "path": "src/math.cjs", "value": "function add" },
+      { "type": "commandPasses", "command": "node", "args": ["test.cjs"], "outputIncludes": "EVAL_OK" }
+    ]
+  },
+  {
+    "id": "debug_existing_bug",
+    "category": "debugging",
+    "permissionMode": "bypass",
+    "prompt": "The multiply function is wrong. Find and fix the bug in src/math.cjs, then run node test.cjs to verify it.",
+    "files": [
+      {
+        "path": "src/math.cjs",
+        "content": "exports.multiply = (a, b) => a + b;\n"
+      },
+      {
+        "path": "test.cjs",
+        "content": "const assert = require('node:assert/strict');\nconst { multiply } = require('./src/math.cjs');\nassert.equal(multiply(3, 4), 12);\nassert.equal(multiply(-2, 5), -10);\nconsole.log('EVAL_OK');\n"
+      }
+    ],
+    "checks": [
+      { "type": "commandPasses", "command": "node", "args": ["test.cjs"], "outputIncludes": "EVAL_OK" }
+    ]
+  }
+]

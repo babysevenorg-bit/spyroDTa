@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Generated builds and staging directories
+server/dist/
+server/dist-bundle/
+web/dist/
+dist-desktop/
+dist-package/
+.desktop-stage/
+.smoke-home/
+.smoke-workspace/
+desktop/electron-builder.json
+
+# Local release copies and nested historical checkouts
+/claude-spyro/
+/spyro-releases/
+/claude-free-spyro-0.1.0/
+/claude-free-spyro-*.tar.gz
+
+# Local secrets and machine-specific state
+.env
+.env.*
+!.env.example
+*.log
+
+# Generated release artifacts (rebuild with deploy-scripts)
+/deploy/public/*.tar.gz
+/deploy/public/*.AppImage
+/deploy/public/*.deb

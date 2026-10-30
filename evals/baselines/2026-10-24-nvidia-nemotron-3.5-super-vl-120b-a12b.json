@@ -1,0 +1,148 @@
+{
+  "schemaVersion": 1,
+  "createdAt": "2026-10-24T12:22:57.878Z",
+  "provider": "nvidia",
+  "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+  "passed": 3,
+  "total": 3,
+  "results": [
+    {
+      "id": "explain_project",
+      "category": "understanding",
+      "passed": true,
+      "durationMs": 7552,
+      "exitCode": 0,
+      "modelCalls": 3,
+      "contextChars": [
+        5400,
+        5710,
+        6146
+      ],
+      "toolSchemaChars": [
+        8962,
+        8962,
+        8962
+      ],
+      "toolCounts": {
+        "list_dir": 1,
+        "read_file": 1
+      },
+      "usage": {
+        "promptTokens": 12807,
+        "completionTokens": 294,
+        "totalTokens": 13101,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "cost": null,
+      "checks": [
+        {
+          "name": "outputIncludes",
+          "passed": true
+        },
+        {
+          "name": "fileUnchanged:package.json",
+          "passed": true
+        }
+      ],
+      "errorCount": 0,
+      "diagnostics": []
+    },
+    {
+      "id": "implement_small_change",
+      "category": "implementation",
+      "passed": true,
+      "durationMs": 22393,
+      "exitCode": 0,
+      "modelCalls": 5,
+      "contextChars": [
+        5413,
+        5965,
+        6475,
+        6921,
+        7303
+      ],
+      "toolSchemaChars": [
+        8962,
+        8962,
+        8962,
+        8962,
+        8962
+      ],
+      "toolCounts": {
+        "list_dir": 1,
+        "glob": 1,
+        "read_file": 1,
+        "write_file": 1,
+        "bash": 1
+      },
+      "usage": {
+        "promptTokens": 22174,
+        "completionTokens": 442,
+        "totalTokens": 22616,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "cost": null,
+      "checks": [
+        {
+          "name": "fileContains:src/math.cjs",
+          "passed": true
+        },
+        {
+          "name": "commandPasses:node",
+          "passed": true
+        }
+      ],
+      "errorCount": 0,
+      "diagnostics": []
+    },
+    {
+      "id": "debug_existing_bug",
+      "category": "debugging",
+      "passed": true,
+      "durationMs": 32432,
+      "exitCode": 0,
+      "modelCalls": 3,
+      "contextChars": [
+        5400,
+        6159,
+        6841
+      ],
+      "toolSchemaChars": [
+        8962,
+        8962,
+        8962
+      ],
+      "toolCounts": {
+        "read_file": 2,
+        "edit_file": 1,
+        "bash": 1
+      },
+      "usage": {
+        "promptTokens": 13116,
+        "completionTokens": 317,
+        "totalTokens": 13433,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "cost": null,
+      "checks": [
+        {
+          "name": "commandPasses:node",
+          "passed": true
+        }
+      ],
+      "errorCount": 0,
+      "diagnostics": []
+    }
+  ],
+  "totals": {
+    "durationMs": 62377,
+    "modelCalls": 11,
+    "promptTokens": 48097,
+    "completionTokens": 1053,
+    "totalTokens": 49150,
+    "cost": null
+  }
+}
