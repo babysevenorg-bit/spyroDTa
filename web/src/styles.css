@@ -3844,6 +3844,31 @@ body {
 .home-go:disabled { opacity: 0.42; cursor: not-allowed; }
 .home-go-key { opacity: 0.6; margin-left: 3px; font-size: 11px; }
 
+.home-wizard {
+  background: linear-gradient(135deg, #6366f1, #a855f7);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 14px;
+  cursor: pointer;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.home-wizard:hover:not(:disabled) {
+  transform: scale(1.08);
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.5);
+}
+
+.home-wizard:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 .home-game-cta {
   display: flex; align-items: center; gap: 13px; width: 100%; margin-top: 14px; padding: 14px 16px;
   border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border)); border-radius: 12px;

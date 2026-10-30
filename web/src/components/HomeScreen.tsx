@@ -115,6 +115,26 @@ export function HomeScreen({
   }, []);
 
   const [shuffled, setShuffled] = useState(() => SUGGESTIONS.slice(0, 4));
+  const [expanding, setExpanding] = useState(false);
+
+  const expandText = async () => {
+    const t = text.trim();
+    if (!t || expanding) return;
+    setExpanding(true);
+    try {
+      const res = await fetch("/api/expand-prompt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: t, mode }),
+      });
+      const data = await res.json();
+      if (data?.expanded) setText(data.expanded);
+    } catch {
+      /* keep original */
+    } finally {
+      setExpanding(false);
+    }
+  };
   useEffect(() => {
     const t = setInterval(() => {
       const next = [...SUGGESTIONS].sort(() => Math.random() - 0.5).slice(0, 4);
@@ -254,6 +274,16 @@ export function HomeScreen({
                   <option value="xai">xAI</option>
                 </select>
               )}
+              <button
+                type="button"
+                className="home-wizard"
+                onClick={expandText}
+                disabled={busy || expanding || !text.trim()}
+                title="Magic wand: expand your prompt into a detailed brief"
+                aria-label="Expand prompt"
+              >
+                {expanding ? "…" : "🪄"}
+              </button>
               <button className="home-go" onClick={submit} disabled={(!text.trim() && !attachments.length) || busy || uploadsPending}>
                 <span className="home-go-label">
                   {busy ? "Working…" : mode === "idea" ? "Build it" : "Ask"}
