@@ -84,7 +84,6 @@ export function UrlCards({
   onPreview?: (url: string) => void;
 }) {
   const [state, setState] = useState<Record<string, string>>({});
-  if (urls.length === 0) return null;
 
   const check = async (u: string) => {
     setState((s) => ({ ...s, [u]: "checking" }));
@@ -103,6 +102,8 @@ export function UrlCards({
     if (urls.length) check(urls[urls.length - 1].url);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urls.length]);
+
+  if (urls.length === 0) return null;
 
   return (
     <div className="url-cards">
