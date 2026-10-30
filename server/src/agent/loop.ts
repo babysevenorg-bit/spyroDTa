@@ -937,7 +937,7 @@ export class Agent {
 
     await this.maybeCompact(false, events);
 
-    const maxSteps = this.opts.maxSteps ?? 60;
+    const maxSteps = this.opts.maxSteps ?? 120;
     let contextRetried = false;
 
     for (let step = 0; step < maxSteps; step++) {

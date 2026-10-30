@@ -52,7 +52,7 @@ async function launchAndObserve(
   expectedUrl: string,
   env?: Record<string, string>,
 ): Promise<{ id: string; command: string; done: boolean; exitCode: number | null; output: string; url?: string }> {
-  const handle = ctx.shells!.start(command, project, 15 * 60_000, ctx.signal, undefined, env);
+  const handle = ctx.shells!.start(command, project, 8 * 60 * 60 * 1000, undefined, undefined, env);
   let offset = 0;
   let output = "";
   // Cold Vite/Next/Expo starts routinely take longer than 12 s on a laptop.

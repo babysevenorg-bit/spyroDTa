@@ -71,7 +71,7 @@ export const bashTool: Tool = {
       if (!ctx.shells) return Promise.resolve("Error: background shells are not available.");
       const timeout = Number(args.timeout_ms) || 600_000;
       const managedCommand = startsServer ? command.replace(/\s*&\s*(?:#.*)?$/, "") : command;
-      const handle = ctx.shells.start(managedCommand, ctx.cwd, timeout, ctx.signal, ctx.sudoPassword);
+      const handle = ctx.shells.start(managedCommand, ctx.cwd, timeout, undefined, ctx.sudoPassword);
       return Promise.resolve(
         `Started background shell ${handle.id} (pid ${handle.pid ?? "?"}). ` +
           `Poll output with bash_output(shell_id="${handle.id}").`,
