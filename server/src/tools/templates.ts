@@ -837,23 +837,32 @@ This is a **Phaser 4 + Vite** browser game. It is designed to run locally and be
 export const templateTool: Tool = {
   name: "template",
   description:
-    "Create a new project from a pre-built template. Templates include Next.js dashboard, Expo blank app, Express API, Python CLI, React+Vite, and a Phaser 4 browser game. " +
-    "Each template comes with AGENTS.md pre-configured so the AI has the right context from the start. A template is only a scaffold: continue by implementing the requested routes, shared navigation, data model, and end-to-end behavior.",
+    "Create a new project from a pre-built template OR clone any public GitHub repository. " +
+    "Built-in templates include Next.js dashboard, Expo blank app, Express API, Python CLI, React+Vite, and a Phaser 4 browser game. " +
+    "Use action='github' with repo='owner/repo' to start from a high-star open-source starter (e.g. 'vercel/next.js', 'shadcn-ui/taxonomy', 't3-oss/create-t3-app'). " +
+    "Each result comes with AGENTS.md pre-configured. A template is only a scaffold: continue by implementing the requested routes, shared navigation, data model, and end-to-end behavior.",
   parameters: {
     type: "object",
     properties: {
       action: {
         type: "string",
-        enum: ["list", "create", "info"],
-        description: "list: show available templates; create: scaffold a new project; info: show template details",
+        enum: ["list", "create", "info", "github"],
+        description:
+          "list: show available templates; create: scaffold a new project from a built-in template; " +
+          "info: show template details; github: clone a public GitHub repository as a new project " +
+          "(use for popular starters, e.g. 'shadcn-ui/taxonomy', 'vercel/next.js', 'facebook/react-native').",
       },
       name: {
         type: "string",
-        description: "Template name (e.g. 'nextjs-dashboard', 'expo-blank', 'express-api', 'python-cli', 'react-vite')",
+        description: "Template name for create/info (e.g. 'nextjs-dashboard', 'expo-blank', 'express-api', 'python-cli', 'react-vite', 'react-native-bare', 'fastapi-api', 'vue-vite').",
       },
       projectName: {
         type: "string",
         description: "Name for the new project folder",
+      },
+      repo: {
+        type: "string",
+        description: "GitHub repository for the github action, in 'owner/repo' or 'owner/repo#branch' form.",
       },
       path: {
         type: "string",
@@ -922,6 +931,57 @@ export const templateTool: Tool = {
         result += `3. ${t.devCmd}\n`;
 
         return result;
+      }
+
+      case "github": {
+        if (!args.repo) return "Error: repo is required for github (e.g. 'vercel/next.js' or 'owner/repo#branch').";
+        if (!args.projectName) return "Error: projectName is required for github.";
+        const repoSpec = String(args.repo).trim();
+        if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+(#.+)?$/.test(repoSpec)) {
+          return "Error: repo must be in 'owner/repo' or 'owner/repo#branch' form.";
+        }
+        const [repoPath, branch] = repoSpec.split("#");
+        const parentDir = args.path ? resolve(cwd, args.path) : cwd;
+        const projectDir = resolve(parentDir, args.projectName);
+        if (existsSync(projectDir)) {
+          return `Error: directory already exists: ${projectDir}`;
+        }
+        mkdirSync(parentDir, { recursive: true });
+
+        const { execFileSync } = await import("node:child_process");
+        const { rmSync, writeFileSync } = await import("node:fs");
+        const cloneArgs = ["clone", "--depth", "1"];
+        if (branch) cloneArgs.push("--branch", branch);
+        cloneArgs.push(`https://github.com/${repoPath}.git`, projectDir);
+        try {
+          execFileSync("git", cloneArgs, { stdio: "pipe", timeout: 180000 });
+        } catch (err: any) {
+          try { rmSync(projectDir, { recursive: true, force: true }); } catch { /* ignore */ }
+          const msg = err?.stderr?.toString?.() || err?.message || String(err);
+          return `Error cloning ${repoSpec}: ${msg.slice(0, 500)}`;
+        }
+
+        try { rmSync(resolve(projectDir, ".git"), { recursive: true, force: true }); } catch { /* ignore */ }
+
+        const agentsPath = resolve(projectDir, "AGENTS.md");
+        if (!existsSync(agentsPath)) {
+          let type = "unknown";
+          try {
+            const { detectProjectType } = await import("./agents.js");
+            type = detectProjectType(projectDir) || "unknown";
+          } catch { /* ignore */ }
+          const md = `# AGENTS.md\n\nCloned from https://github.com/${repoPath}. Project type: ${type}.\nInspect package.json / build files before making changes.\n`;
+          try { writeFileSync(agentsPath, md, "utf8"); } catch { /* ignore */ }
+        }
+
+        return (
+          `Cloned ${repoSpec} into ${projectDir}\n\n` +
+          `Next steps:\n` +
+          `1. cd ${args.projectName}\n` +
+          `2. Install dependencies (npm install / pnpm install / etc.)\n` +
+          `3. Run with run_project or the detected dev script.\n\n` +
+          `Tip: pick high-star starters such as 'vercel/next.js', 'shadcn-ui/taxonomy', 't3-oss/create-t3-app', 'expo/examples'.`
+        );
       }
 
       default:

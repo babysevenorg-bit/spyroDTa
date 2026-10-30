@@ -37,7 +37,7 @@ function readSettings(cwd: string): AgentSettings | null {
   }
 }
 
-function detectProjectType(cwd: string): AgentSettings["projectType"] {
+export function detectProjectType(cwd: string): AgentSettings["projectType"] {
   const pkg = join(cwd, "package.json");
   if (existsSync(pkg)) {
     try {

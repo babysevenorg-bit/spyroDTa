@@ -139,7 +139,7 @@ export class OpenAICompatibleProvider implements Provider {
     // the endpoint understands and stay silent for models that support neither.
     const effort = this.reasoningEffort;
     if (effort && effort !== "auto" && !/^(ollama|openai-compatible)$/.test(this.name)) {
-      const wantsReasoning = /^(openai|openrouter|deepseek|xai)$/.test(this.name);
+      const wantsReasoning = /^(openai|openrouter|deepseek|xai|nvidia)$/.test(this.name);
       const wantsThinking = this.name === "anthropic";
       if (wantsReasoning) {
         (body as any).reasoning_effort = effort === "medium" ? "medium" : effort;
