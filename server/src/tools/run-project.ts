@@ -55,7 +55,10 @@ async function launchAndObserve(
   const handle = ctx.shells!.start(command, project, 15 * 60_000, ctx.signal, undefined, env);
   let offset = 0;
   let output = "";
-  const deadline = Date.now() + 12_000;
+  // Cold Vite/Next/Expo starts routinely take longer than 12 s on a laptop.
+  // Waiting here costs nothing extra because the loop returns the moment the
+  // URL answers; returning early just makes the agent poll and retry.
+  const deadline = Date.now() + 45_000;
   do {
     if (ctx.signal?.aborted) break;
     const read = ctx.shells!.read(handle.id, offset);
@@ -64,14 +67,16 @@ async function launchAndObserve(
       output = (output + read.output).slice(-16_000);
       if (read.done) return { id: handle.id, command, done: true, exitCode: read.exitCode, output };
     }
-    const candidates = [...urlsFromOutput(output).reverse(), { url: expectedUrl, port: Number(new URL(expectedUrl).port) }];
+    const expected = { url: expectedUrl, port: Number(new URL(expectedUrl).port) };
+    const candidates = [...urlsFromOutput(output).reverse(), expected]
+      .filter((c, i, all) => all.findIndex((x) => x.url === c.url) === i);
     for (const candidate of candidates) {
       try {
-        const response = await fetch(candidate.url, { signal: AbortSignal.timeout(900), redirect: "manual" });
+        const response = await fetch(candidate.url, { signal: AbortSignal.timeout(600), redirect: "manual" });
         if (response.status < 500) return { id: handle.id, command, done: false, exitCode: null, output, url: candidate.url };
       } catch { /* server may still be compiling */ }
     }
-    await delay(300);
+    await delay(250);
   } while (Date.now() < deadline);
   const read = ctx.shells!.read(handle.id, offset);
   if (read?.output) output = (output + read.output).slice(-16_000);

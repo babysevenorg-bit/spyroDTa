@@ -415,25 +415,45 @@ export class McpManager {
     const resources: McpResource[] = [];
     const prompts: McpPrompt[] = [];
     const errors: string[] = [];
-    for (const [name, cfg] of Object.entries(config || {})) {
-      try {
-        const client = new McpClient(name, cfg);
-        await client.connect();
-        this.clients.set(name, client);
-        tools.push(...(await client.listTools()));
-        resources.push(...(await client.listResources()));
-        prompts.push(...(await client.listPrompts()));
-      } catch (err: any) {
-        const message = String(err?.message || err || "Connection failed").slice(0, 240);
+    // Connect concurrently. Sequentially, three slow/dead endpoints could each
+    // burn their full timeout and delay every server start by a minute.
+    const results = await Promise.all(
+      Object.entries(config || {}).map(async ([name, cfg]) => {
+        try {
+          const client = new McpClient(name, cfg);
+          await client.connect();
+          // tools/list is the only mandatory call. Resources and prompts are
+          // optional capabilities; a server that rejects them still works.
+          const listedTools = await client.listTools();
+          const [listedResources, listedPrompts] = await Promise.all([
+            client.listResources().catch(() => [] as McpResource[]),
+            client.listPrompts().catch(() => [] as McpPrompt[]),
+          ]);
+          return { name, cfg, client, listedTools, listedResources, listedPrompts };
+        } catch (err: any) {
+          return { name, cfg, error: String(err?.message || err || "Connection failed").slice(0, 240) };
+        }
+      }),
+    );
+
+    for (const result of results) {
+      if ("error" in result && result.error) {
+        const cfg = result.cfg;
         const isRemote = Boolean(cfg.url);
-        this.failures.set(name, {
+        this.failures.set(result.name, {
           transport: isRemote ? (cfg.type === "sse" ? "sse" : "http") : "stdio",
           command: !isRemote ? [cfg.command, ...(cfg.args || [])].filter(Boolean).join(" ") : undefined,
           url: cfg.url,
-          error: message,
+          error: result.error,
         });
-        errors.push(`${name}: ${message}`);
+        errors.push(`${result.name}: ${result.error}`);
+        continue;
       }
+      if (!("client" in result) || !result.client) continue;
+      this.clients.set(result.name, result.client);
+      tools.push(...(result.listedTools || []));
+      resources.push(...(result.listedResources || []));
+      prompts.push(...(result.listedPrompts || []));
     }
     this.tools = tools;
     this.resources = resources;

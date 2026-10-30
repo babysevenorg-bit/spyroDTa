@@ -83,8 +83,8 @@ export function UrlCards({
   /** Open this URL in the docked in-app preview. */
   onPreview?: (url: string) => void;
 }) {
-  if (urls.length === 0) return null;
   const [state, setState] = useState<Record<string, string>>({});
+  if (urls.length === 0) return null;
 
   const check = async (u: string) => {
     setState((s) => ({ ...s, [u]: "checking" }));

@@ -720,10 +720,28 @@ async function main() {
         }
       });
 
-    for (const host of hosts) {
-      if (await one(host)) return true;
-    }
-    return false;
+    // Probe the loopbacks in parallel: sequentially, a dead port cost three
+    // timeouts (6.6 s) before the UI could show "down". Parallel keeps the
+    // worst case at one timeout and still succeeds on whichever stack listens.
+    return new Promise<boolean>((resolveAll) => {
+      let remaining = hosts.length;
+      let settled = false;
+      for (const host of hosts) {
+        one(host).then((ok) => {
+          if (settled) return;
+          if (ok) {
+            settled = true;
+            resolveAll(true);
+            return;
+          }
+          remaining -= 1;
+          if (remaining === 0) {
+            settled = true;
+            resolveAll(false);
+          }
+        });
+      }
+    });
   }
 
   

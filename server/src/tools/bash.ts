@@ -77,7 +77,9 @@ export const bashTool: Tool = {
           `Poll output with bash_output(shell_id="${handle.id}").`,
       );
     }
-    const timeout = Number(args.timeout_ms) || 120000;
+    // Match the documented default (10 minutes). Long installs and builds were
+    // being killed at two minutes, which forced the agent to retry from scratch.
+    const timeout = Number(args.timeout_ms) || 600_000;
 
     /** Run one plan; report a spawn-level failure so we can degrade. */
     const run = (exclude: string[]): Promise<{ text: string; failed?: NodeJS.ErrnoException }> =>
