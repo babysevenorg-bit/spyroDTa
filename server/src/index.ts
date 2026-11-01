@@ -873,6 +873,8 @@ async function main() {
         files: fileManifest,
         fileCount: Object.keys(fileManifest).length,
       });
+      // A message can arrive before background tool loading finishes.
+      await workspaceToolsReady;
       await agent.run(
         userInput,
         {
@@ -1090,10 +1092,21 @@ async function main() {
       console.warn(`  MCP: ${err?.message || String(err)}`);
     }
   }
-  await reloadWorkspaceTools(config.cwd);
-  broadcastCommands();
-  broadcastAgents();
-  broadcastOutputStyles();
+  // Load workspace tools (skills, commands, agents, hooks, MCP) in the
+  // background so the HTTP/WebSocket server can start accepting connections
+  // right away. Remote MCP endpoints can take seconds; agent turns await this
+  // promise, so a message sent during startup still sees the full tool set.
+  const workspaceToolsReady = reloadWorkspaceTools(config.cwd)
+    .catch(() => {})
+    .finally(() => {
+      broadcastCommands();
+      broadcastAgents();
+      broadcastOutputStyles();
+      broadcast({
+        type: "skills",
+        skills: skills.list().map((sk) => ({ name: sk.name, description: sk.description })),
+      });
+    });
   try {
     await memory.load(config.cwd);
   } catch {}
