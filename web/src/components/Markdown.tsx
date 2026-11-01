@@ -1,4 +1,4 @@
-import { useMemo, useState, useId, useRef, createElement, type ReactNode } from "react";
+import { memo, useMemo, useState, useId, useRef, createElement, type ReactNode } from "react";
 import { highlight, normalizeLang, hasHighlight } from "../highlight";
 import { Icon } from "./Icon";
 
@@ -448,7 +448,12 @@ function InlineVideo({ title, src }: { title: string; src: string }) {
   );
 }
 
-export function Markdown({ text, cwd }: { text: string; cwd?: string }) {
+/**
+ * Memoised so a streamed token only re-parses the message it belongs to.
+ * Without this, every delta re-rendered and re-parsed the whole transcript,
+ * which gets noticeably sluggish in long sessions.
+ */
+export const Markdown = memo(function Markdown({ text, cwd }: { text: string; cwd?: string }) {
   const blocks = useMemo(() => splitCode(text).map((block) =>
     block.type === "text" ? { ...block, content: linkWorkspaceArtifacts(block.content, cwd) } : block,
   ), [text, cwd]);
@@ -467,4 +472,4 @@ export function Markdown({ text, cwd }: { text: string; cwd?: string }) {
       )}
     </div>
   );
-}
+});

@@ -10,6 +10,9 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
+    // Cache the type-check/build graph so repeat builds skip unchanged files.
+    "incremental": true,
+    "tsBuildInfoFile": "node_modules/.cache/tsconfig.tsbuildinfo",
     "resolveJsonModule": true,
     "declaration": false,
     // Source maps embed the original TypeScript. Shipped builds must never

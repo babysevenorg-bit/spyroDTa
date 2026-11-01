@@ -17,10 +17,22 @@ export default defineConfig({
       host: "localhost",
       clientPort: webPort,
     },
-    // Keep Vite usable on Linux machines that have exhausted inotify watches.
+    // Use native inotify by default. Polling every second on a repo with a
+    // large node_modules keeps a core pegged at ~60% even while idle, which
+    // makes the whole machine (and every project we run) feel slow.
+    // Set SPYRO_WATCH_POLLING=1 only on machines that have exhausted inotify
+    // watches (ENOSPC).
     watch: {
-      usePolling: true,
+      usePolling: process.env.SPYRO_WATCH_POLLING === "1",
       interval: 1000,
+      ignored: [
+        "**/node_modules/**",
+        "**/.git/**",
+        "**/dist/**",
+        "**/dist-*/**",
+        "**/.spyro/**",
+        "**/coverage/**",
+      ],
     },
     proxy: {
       "/ws": {
