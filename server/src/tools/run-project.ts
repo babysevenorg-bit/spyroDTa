@@ -17,6 +17,13 @@ function packageRunner(project: string, pkg: any): "npm" | "pnpm" | "yarn" | "bu
   return "npm";
 }
 
+function installCommand(runner: string): string {
+  if (runner === "pnpm") return "pnpm install";
+  if (runner === "yarn") return "yarn install";
+  if (runner === "bun") return "bun install";
+  return "npm install";
+}
+
 function devCommand(project: string, pkg: any, port: number): { command: string; next: boolean; runner: string; script?: string } | null {
   const runner = packageRunner(project, pkg);
   if (pkg?.scripts?.dev || pkg?.scripts?.start) {
@@ -45,6 +52,9 @@ function watcherLimit(output: string): boolean {
   return /ENOSPC|too many (?:open )?files|watch(?:er|ing)? limit|OS file watch limit/i.test(output);
 }
 
+/** One attempt to launch and wait for a URL to answer. The shell itself
+ *  outlives this call (up to 8 hours) so a cold Next.js/Vite build that takes
+ *  minutes doesn't get killed. */
 async function launchAndObserve(
   command: string,
   project: string,
@@ -55,10 +65,10 @@ async function launchAndObserve(
   const handle = ctx.shells!.start(command, project, 8 * 60 * 60 * 1000, undefined, undefined, env);
   let offset = 0;
   let output = "";
-  // Cold Vite/Next/Expo starts routinely take longer than 12 s on a laptop.
-  // Waiting here costs nothing extra because the loop returns the moment the
-  // URL answers; returning early just makes the agent poll and retry.
-  const deadline = Date.now() + 45_000;
+  // Shell lives for 8 hours; the observe loop polls output and probes the URL.
+  // Returning early costs nothing — the shell keeps running and the caller can
+  // poll bash_output or just open the preview URL.
+  const deadline = Date.now() + 90_000;
   do {
     if (ctx.signal?.aborted) break;
     const read = ctx.shells!.read(handle.id, offset);
@@ -87,13 +97,17 @@ export const runProjectTool: Tool = {
   name: "run_project",
   description:
     "Start a local project and verify that its HTTP server responds. Detects common npm/pnpm/yarn/bun, Django, and static HTML projects. " +
-    "Returns the managed background shell id and captured startup output. For Next.js watcher-limit errors it retries with Webpack mode and polling, without changing system settings or project files. Use this instead of shell commands ending in '&'.",
+    "Installs dependencies if node_modules is missing, picks a free port outside Spyro's reserved ports, " +
+    "and keeps the server running in a background shell (poll with bash_output, stop with kill_shell). " +
+    "Open the returned URL in the in-app preview or any browser. For Next.js watcher-limit errors it retries with Webpack mode and polling. " +
+    "Use this instead of shell commands ending in '&'.",
   requiresApproval: true,
   parameters: {
     type: "object",
     properties: {
       path: { type: "string", description: "Project folder relative to the current workspace. Defaults to the current folder." },
       command: { type: "string", description: "Optional explicit start command. If omitted, use the detected dev/start script." },
+      install: { type: "boolean", description: "Force reinstall dependencies (default: only install if node_modules is missing).", default: "auto" },
     },
   },
   async execute(args, ctx) {
@@ -134,13 +148,32 @@ export const runProjectTool: Tool = {
     const projectEnv = {
       PORT: String(projectPort),
       HOST: "127.0.0.1",
+      NODE_ENV: "development",
       SPYRO_RESERVED_PORTS: [...reserved].join(","),
     };
     const expectedUrl = `http://127.0.0.1:${projectPort}/`;
 
+    // --- Install dependencies if missing (the #1 reason "npm run dev" fails) ---
+    const runner = detected?.runner || packageRunner(project, pkg || {});
+    const needsInstall = runner !== "bun" && !existsSync(resolve(project, "node_modules"));
+    if (needsInstall || args.install === true) {
+      const installCmd = installCommand(runner);
+      let installResult = await launchAndObserve(installCmd, project, ctx, expectedUrl, projectEnv);
+      if (!installResult.url && installResult.done && installResult.exitCode !== 0) {
+        return `Dependency install failed (${installCmd}) in ${project}.\nExit code: ${installResult.exitCode}\n${installResult.output.trim() || "No output."}`;
+      }
+    }
+
     let result = await launchAndObserve(command, project, ctx, expectedUrl, projectEnv);
     if (result.url) {
-      return "Project server is responding at " + result.url + "\nManaged shell: " + result.id + "\nCommand: " + result.command + "\n\n" + (result.output.trim() || "(server started without startup output)");
+      return (
+        "Project server is responding at " + result.url + "\n" +
+        "Managed shell: " + result.id + "\n" +
+        "Command: " + result.command + "\n" +
+        "Open the URL above in the in-app preview or any browser. " +
+        "Stop the server with kill_shell(id=\"" + result.id + "\").\n\n" +
+        (result.output.trim() || "(server started without startup output)")
+      );
     }
 
     if (watcherLimit(result.output) && isNext && !args.command && detected?.script === "dev") {
@@ -148,12 +181,20 @@ export const runProjectTool: Tool = {
       const fallback = webpackCommand(detected.runner);
       result = await launchAndObserve(fallback, project, ctx, expectedUrl, { ...projectEnv, WATCHPACK_POLLING: "true" });
       if (result.url) {
-        return "The default Next.js dev server hit the OS watcher limit. Retried with Webpack mode and polling; the project now responds at " + result.url + ".\nManaged shell: " + result.id + "\nCommand: " + fallback + "\n\n" + result.output.trim();
+        return (
+          "The default Next.js dev server hit the OS watcher limit. Retried with Webpack mode and polling; the project now responds at " + result.url + ".\n" +
+          "Managed shell: " + result.id + "\nCommand: " + fallback + "\n\n" + result.output.trim()
+        );
       }
       return "Next.js hit the OS file-watcher limit. Spyro retried with Webpack and polling, but the server did not respond. No project or system settings were changed.\nManaged shell: " + result.id + (result.done ? " (exit " + result.exitCode + ")" : " (still starting; poll with bash_output using this shell id)") + "\nCommand: " + fallback + "\n\n" + (result.output.trim() || "No startup output yet.");
     }
 
     const state = result.done ? "exited with code " + result.exitCode : "is still running but has not reported a responding URL yet";
-    return "Project server " + state + ". Spyro did not mark it as running because HTTP did not respond.\nManaged shell: " + result.id + "\nCommand: " + result.command + "\n\n" + (result.output.trim() || "No startup output yet. Poll this shell with the bash_output tool using the shell id above.");
+    return (
+      "Project server " + state + ". Spyro did not mark it as running because HTTP did not respond.\n" +
+      "Managed shell: " + result.id + "\nCommand: " + result.command + "\n" +
+      "The shell is still alive for 8 hours — poll with bash_output(id=\"" + result.id + "\") or stop it with kill_shell(id=\"" + result.id + "\").\n\n" +
+      (result.output.trim() || "No startup output yet.")
+    );
   },
 };
