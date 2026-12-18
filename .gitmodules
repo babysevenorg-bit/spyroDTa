@@ -1,0 +1,9 @@
+[submodule "integrations/openchatcut"]
+	path = integrations/openchatcut
+	url = https://github.com/0xsline/OpenChatCut.git
+[submodule "vendor/officecli"]
+	path = vendor/officecli
+	url = https://github.com/iOfficeAI/OfficeCLI.git
+[submodule "vendor/rea"]
+	path = vendor/rea
+	url = https://github.com/morluto/rea.git
