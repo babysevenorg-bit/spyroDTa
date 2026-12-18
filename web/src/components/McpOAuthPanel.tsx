@@ -4,6 +4,7 @@ export interface McpOAuthServer {
   server: string;
   url: string;
   authenticated: boolean;
+  authMethod?: "oauth" | "github-cli";
 }
 
 interface Props {
@@ -14,6 +15,7 @@ interface Props {
   onStart: (server: string) => void;
   onSubmitCode: (server: string, code: string) => void;
   onDisconnect: (server: string) => void;
+  onConnectGithubCli: () => void;
 }
 
 export function McpOAuthPanel({
@@ -24,6 +26,7 @@ export function McpOAuthPanel({
   onStart,
   onSubmitCode,
   onDisconnect,
+  onConnectGithubCli,
 }: Props) {
   const [active, setActive] = useState<{ server: string; url: string } | null>(null);
   const [pasted, setPasted] = useState("");
@@ -71,15 +74,17 @@ export function McpOAuthPanel({
             <span className="mcp-oauth-url">{s.url}</span>
             {s.authenticated ? (
               <>
-                <span className="mcp-oauth-badge ok">signed in</span>
-                <button className="composer-chip" onClick={() => onDisconnect(s.server)}>
+                <span className="mcp-oauth-badge ok">{s.authMethod === "github-cli" ? "GitHub CLI connected" : "signed in"}</span>
+                {s.authMethod !== "github-cli" && <button className="composer-chip" onClick={() => onDisconnect(s.server)}>
                   Sign out
-                </button>
+                </button>}
               </>
             ) : (
-              <button className="composer-chip" onClick={() => start(s.server)}>
-                Sign in
-              </button>
+              s.server === "github" ? (
+                <button className="composer-chip" onClick={onConnectGithubCli}>Sign in with GitHub</button>
+              ) : (
+                <button className="composer-chip" onClick={() => start(s.server)}>Sign in</button>
+              )
             )}
           </div>
         ))}

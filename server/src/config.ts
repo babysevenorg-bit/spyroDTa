@@ -1,7 +1,7 @@
 import type { PermissionRules } from "./infra/permissions.js";
 import { emptyRules } from "./infra/permissions.js";
 import { loadProjectSettings } from "./infra/settings.js";
-import { readFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync, writeFileSync, chmodSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,7 +41,15 @@ export type ProviderId =
   | "together"
   | "deepseek"
   | "xai"
-  | "github";
+  | "github"
+  | "pollinations"
+  | "zai"
+  | "zhipu"
+  | "cohere"
+  | "cloudflare"
+  | "ovhcloud"
+  | "siliconflow"
+  | "kilocode";
 
 export interface ModelConfig {
   provider: ProviderId;
@@ -51,11 +59,57 @@ export interface ModelConfig {
   headers?: Record<string, string>;
   temperature?: number;
   maxTokens?: number;
+  /** Optional fallback models/endpoints tried on rate limit or provider error. */
+  fallbacks?: Array<Pick<ModelConfig, "provider"|"model"|"apiKey"|"baseUrl"|"headers">>;
+}
+
+export interface UserPreferences {
+  aiLanguage?: string;
+  country?: string;
+  uiLanguage?: string;
 }
 
 export interface ServerConfig {
   model: ModelConfig;
   autoApprove: boolean;
+  /** User preferences (language, region) used to personalize agent replies. */
+  preferences?: UserPreferences;
+  /** Owner / trademark registration for Spyro Technologies. */
+  owner?: {
+    name: string;
+    trademark: string;
+    license?: string;
+    tier: "owner" | "standard";
+  };
+  /** Bearer token used by the n8n Spyro node. */
+  spyroIntegrationToken?: string;
+  /** Dedicated bearer token for the OpenChatCut local agent integration. */
+  spyroOpenChatCutToken?: string;
+  /** Local listener port advertised to editor integrations. */
+  spyroIntegrationPort?: number;
+  /** Whether Spyro's built-in Scrapling web research connector is enabled. */
+  scraplingEnabled?: boolean;
+  /** Local-only sandbox keys are stored as one-way hashes, never plaintext. */
+  sandboxApiKeys?: {
+    id: string;
+    label: string;
+    /** Agent keys may use Spyro tools; Web SDK keys are model-chat only. */
+    kind?: "agent" | "web";
+    hash: string;
+    createdAt: number;
+    revokedAt?: number;
+    revokedReason?: string;
+    tier: "standard" | "growth";
+    usageDate: string;
+    requestsToday: number;
+    overLimitAttempts: number;
+    lastUsedAt?: number;
+    projectPath?: string;
+    reviewDate?: string;
+    reviewedAt?: number;
+  }[];
+  sandboxGlobalUsage?: { date: string; requests: number };
+  sandboxGlobalReviewUsage?: { date: string; reviews: number };
   /**
    * Claude-Code-style permission mode. Derives autoApprove + planMode so the
    * existing enforcement paths stay in one place.
@@ -86,6 +140,8 @@ export interface ServerConfig {
    * and keys freely without one key overwriting or locking another.
    */
   apiKeys: Record<string, string>;
+  /** Per-provider base URLs (OpenAI-compatible/OpenRouter/NVIDIA proxies etc). */
+  apiBaseUrls?: Record<string, string | undefined>;
   permissions: PermissionRules;
   /**
    * Custom status line (Claude Code parity). The command is run with a JSON
@@ -129,6 +185,17 @@ export function getAppVersion(): string {
 export const DEFAULT_PORT = 8791;
 /** The old default, kept so an existing config does not pin the conflict. */
 export const LEGACY_DEFAULT_PORT = 8787;
+
+/** The Spyro Technologies trademark, applied across the backend, desktop shell, and UI. */
+export const SPYRO_BRAND = "Spyro Technologies";
+export const SPYRO_TRADEMARK = "Spyro Technologies";
+
+/** Default owner registration applied to a fresh install. */
+export const DEFAULT_OWNER = {
+  name: "Spyro Technologies",
+  trademark: "Spyro Technologies",
+  tier: "owner" as const,
+};
 
 /** The agent's dedicated workspace — a plain folder, outside the app. */
 export const DEFAULT_WORKSPACE = join(homedir(), "claude-projects");
@@ -177,6 +244,14 @@ export const DEFAULT_PRESETS: ModelConfig[] = [
   { provider: "github", model: "openai/gpt-4o-mini", baseUrl: "https://models.github.ai/inference" },
   { provider: "deepseek", model: "deepseek-chat", baseUrl: "https://api.deepseek.com/v1" },
   { provider: "xai", model: "grok-2-latest", baseUrl: "https://api.x.ai/v1" },
+  { provider: "pollinations", model: "openai", baseUrl: "https://gen.pollinations.ai/v1" },
+  { provider: "zai", model: "glm-4.7-flash", baseUrl: "https://api.z.ai/api/paas/v4" },
+  { provider: "zhipu", model: "glm-4.7-flash", baseUrl: "https://open.bigmodel.cn/api/paas/v4" },
+  { provider: "cohere", model: "command-r7b-12-2024", baseUrl: "https://api.cohere.ai/compatibility/v1" },
+  { provider: "ovhcloud", model: "Olala-v1.0-mini-7A1B", baseUrl: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1" },
+  { provider: "siliconflow", model: "Qwen/Qwen2.5-7B-Instruct", baseUrl: "https://api.siliconflow.cn/v1" },
+  { provider: "kilocode", model: "kilo-auto/free", baseUrl: "https://api.kilo.ai/api/gateway" },
+  { provider: "cloudflare", model: "@cf/meta/llama-3.1-8b-instruct", baseUrl: "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1" },
 
   // --- Local ---
   { provider: "ollama", model: "qwen2.5-coder:7b", baseUrl: "http://localhost:11434/v1" },
@@ -206,6 +281,14 @@ export const DEFAULT_BASE_URLS: Record<string, string> = {
   deepseek: "https://api.deepseek.com/v1",
   xai: "https://api.x.ai/v1",
   github: "https://models.github.ai/inference",
+  pollinations: "https://gen.pollinations.ai/v1",
+  zai: "https://api.z.ai/api/paas/v4",
+  zhipu: "https://open.bigmodel.cn/api/paas/v4",
+  cohere: "https://api.cohere.ai/compatibility/v1",
+  cloudflare: "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+  ovhcloud: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+  siliconflow: "https://api.siliconflow.cn/v1",
+  kilocode: "https://api.kilo.ai/api/gateway",
 };
 
 /** Providers that offer a usable free tier, with how to get a key. */
@@ -221,6 +304,14 @@ export const FREE_PROVIDER_INFO: Record<string, { label: string; freeTier: strin
   deepseek: { label: "DeepSeek", freeTier: "Very low cost", keyUrl: "https://platform.deepseek.com/api_keys" },
   xai: { label: "xAI", freeTier: "Paid", keyUrl: "https://console.x.ai" },
   openrouter: { label: "OpenRouter", freeTier: "Free models (50/day)", keyUrl: "https://openrouter.ai/keys" },
+  pollinations: { label: "Pollinations AI", freeTier: "Quest credits / free key (balance-based)", keyUrl: "https://enter.pollinations.ai" },
+  zai: { label: "Z.AI (GLM)", freeTier: "Free GLM Flash models / paid flagships", keyUrl: "https://z.ai/manage-apikey/apikey-list" },
+  zhipu: { label: "GLM / Zhipu", freeTier: "Free Flash models / paid API", keyUrl: "https://open.bigmodel.cn/usercenter/apikeys" },
+  cohere: { label: "Cohere", freeTier: "Free trial key (no credit card)", keyUrl: "https://dashboard.cohere.com/api-keys" },
+  cloudflare: { label: "Cloudflare Workers AI", freeTier: "Free daily quota (no credit card); needs account ID + API token", keyUrl: "https://dash.cloudflare.com/profile/api-tokens" },
+  ovhcloud: { label: "OVHcloud AI Endpoints", freeTier: "Free anonymous tier (no key/signup, rate-limited)", keyUrl: "https://endpoints.ai.cloud.ovh.net/" },
+  siliconflow: { label: "SiliconFlow", freeTier: "Free models (no credit card; verification may be required)", keyUrl: "https://cloud.siliconflow.com/account/ak" },
+  kilocode: { label: "Kilo Code", freeTier: "Free models (no credit card, no key required)", keyUrl: "https://kilo.ai" },
 };
 
 /**
@@ -244,6 +335,14 @@ const PROVIDER_ENV_KEYS: Record<string, string[]> = {
   github: ["GITHUB_TOKEN"],
   ollama: [],
   "openai-compatible": [],
+  pollinations: ["POLLINATIONS_API_KEY"],
+  zai: ["ZAI_API_KEY", "ZHIPU_API_KEY"],
+  zhipu: ["ZHIPU_API_KEY", "BIGMODEL_API_KEY"],
+  cohere: ["COHERE_API_KEY"],
+  cloudflare: ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_KEY"],
+  ovhcloud: ["OVHCLOUD_API_KEY"],
+  siliconflow: ["SILICONFLOW_API_KEY"],
+  kilocode: ["KILOCODE_API_KEY", "KILO_API_KEY"],
 };
 
 function envKeyFor(provider: string): string | undefined {
@@ -286,7 +385,8 @@ export function readConfigFile(): Partial<ServerConfig> {
 export function writeConfigFile(cfg: Partial<ServerConfig>): void {
   if (!existsSync(CONFIG_DIR)) mkdirSync(CONFIG_DIR, { recursive: true });
   const merged = { ...readConfigFile(), ...cfg };
-  writeFileSync(CONFIG_PATH, JSON.stringify(merged, null, 2));
+  writeFileSync(CONFIG_PATH, JSON.stringify(merged, null, 2), { mode: 0o600 });
+  chmodSync(CONFIG_PATH, 0o600);
 }
 
 export function loadConfig(): ServerConfig {
@@ -332,12 +432,21 @@ export function loadConfig(): ServerConfig {
     // ignore — non-fatal
   }
 
+  const apiBaseUrls = (file as any).apiBaseUrls && typeof (file as any).apiBaseUrls === 'object' ? (file as any).apiBaseUrls : {};
+  // ensure current provider baseUrl is available
+  if (modelCfg.baseUrl) apiBaseUrls[provider] = modelCfg.baseUrl;
   return {
     model: modelCfg,
     autoApprove: file.autoApprove ?? settings.autoApprove ?? true,
+    preferences: file.preferences && typeof file.preferences === "object" ? {
+      aiLanguage: typeof file.preferences.aiLanguage === "string" ? file.preferences.aiLanguage : undefined,
+      country: typeof file.preferences.country === "string" ? file.preferences.country : undefined,
+      uiLanguage: typeof file.preferences.uiLanguage === "string" ? file.preferences.uiLanguage : undefined,
+    } : undefined,
     reasoningEffort: file.reasoningEffort ?? "auto",
     extraDirs: Array.isArray(file.extraDirs) ? file.extraDirs.filter((d) => typeof d === "string") : [],
-    permissionMode: file.permissionMode ?? (file.autoApprove ?? settings.autoApprove) === false ? "default" : "bypass",
+    permissionMode: file.permissionMode ?? ((file.autoApprove ?? settings.autoApprove) === false ? "default" : "bypass"),
+    owner: file.owner || DEFAULT_OWNER,
     cwd,
     // 8787 is Turbopack's default, so any Next.js 16 project the user runs
     // fails with EADDRINUSE. Our own port stays out of the way.
@@ -351,25 +460,28 @@ export function loadConfig(): ServerConfig {
       model: normalizeModel(preset.provider, preset.model),
     })),
     apiKeys,
+    apiBaseUrls,
     permissions: file.permissions || settings.permissions || emptyRules(),
   };
 }
 
-export function saveModelConfig(cfg: ModelConfig, apiKeys?: Record<string, string>): void {
+export function saveModelConfig(cfg: ModelConfig, apiKeys?: Record<string, string>, apiBaseUrls?: Record<string, string | undefined>): void {
   // Persist the full per-provider key map so switching providers never
   // drops another provider's saved key. Falls back to merging the file.
   let keys: Record<string, string>;
+  const file = readConfigFile();
   if (apiKeys) {
     keys = { ...apiKeys };
     if (cfg.apiKey) keys[cfg.provider] = cfg.apiKey;
     else delete keys[cfg.provider];
   } else {
-    const file = readConfigFile();
     keys = { ...(file.apiKeys || {}) };
     if (cfg.apiKey) keys[cfg.provider] = cfg.apiKey;
     else delete keys[cfg.provider];
   }
-  writeConfigFile({ model: cfg, apiKeys: keys });
+  const baseUrls = { ...(((file as any).apiBaseUrls as any) || {}), ...(apiBaseUrls || {}) };
+  if (cfg.baseUrl) baseUrls[cfg.provider] = cfg.baseUrl;
+  writeConfigFile({ model: cfg, apiKeys: keys, apiBaseUrls: baseUrls } as any);
 }
 
 export { CONFIG_PATH };

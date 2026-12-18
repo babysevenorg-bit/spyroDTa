@@ -1,6 +1,6 @@
 {
   "name": "claude-free",
-  "version": "0.2.19",
+  "version": "0.2.28",
   "private": true,
   "main": "desktop/main.js",
   "author": "Spyro Technologies <hello@spyro.tech>",
@@ -12,13 +12,19 @@
   ],
   "scripts": {
     "dev": "node scripts/dev.mjs",
+    "dev:max": "node scripts/dev.mjs --max-lite",
+    "dev:max:full": "node scripts/dev.mjs",
+    "dev:training-lab": "node scripts/training-lab.mjs",
+    "dev:builder": "npm --prefix training-labputer-builder/builder-main run dev",
+    "build:max-builder": "SPYRO_EMBEDDED=1 SPYRO_BUILDER_OUT_DIR=../../web/public/max-builder npm --prefix training-labputer-builder/builder-main run build",
+    "build:training-lab": "npm -w server run build",
     "dev:server": "npm -w server run dev",
     "dev:web": "npm -w web run dev",
-    "build": "npm -w web run build && npm -w server run build && npm run bundle:server",
+    "build": "npm run build:max-builder && npm -w web run build && npm -w server run build && npm run bundle:server",
     "start": "npm -w server run start",
     "launch": "node launcher/launcher.js",
     "package": "npm run build && node packaging/build.js native",
-    "smoke": "node scripts/smoke.cjs",
+    "smoke": "node scripts/smoke.mjs",
     "eval": "node scripts/eval.mjs",
     "package:all": "npm run build && node packaging/build.js all",
     "package:deb": "npm run build && node packaging/build.js deb",
@@ -57,6 +63,8 @@
     "qrcode": "^1.5.4"
   },
   "overrides": {
-    "pptxgenjs": { "image-size": "^2.0.4" }
+    "pptxgenjs": {
+      "image-size": "^2.0.4"
+    }
   }
 }

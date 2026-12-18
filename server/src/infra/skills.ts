@@ -2,6 +2,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, basename } from "node:path";
+import { BUILTIN_SKILLS } from "./builtin-skills.js";
 
 export interface Skill {
   name: string;
@@ -84,6 +85,12 @@ export class SkillLoader {
           // ignore malformed skills
         }
       }
+    }
+    // Built-ins ship with Spyro. Project/user skills with the same name win.
+    for (const skill of BUILTIN_SKILLS) {
+      if (seen.has(skill.name)) continue;
+      seen.add(skill.name);
+      this.skills.set(skill.name, skill);
     }
     return this.list();
   }

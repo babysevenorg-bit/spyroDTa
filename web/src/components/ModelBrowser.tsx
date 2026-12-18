@@ -1,11 +1,37 @@
 import { useEffect, useRef, useState } from "react";
 import { modelUseGuide } from "./model-guide";
+import { isModelActivated, setModelActivated } from "../activatedModels";
 
 interface RemoteModel {
   id: string;
   name?: string;
   context?: number;
   free?: boolean;
+  capabilities?: { text?: boolean; imageInput?: boolean; imageGeneration?: boolean; videoInput?: boolean; videoGeneration?: boolean; audio?: boolean };
+}
+
+type ModelCategory = "all" | "text" | "photo" | "video" | "image-generation" | "video-generation" | "audio";
+const MODEL_CATEGORIES: Array<{ id: ModelCategory; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "text", label: "Chat" },
+  { id: "photo", label: "Photo input" },
+  { id: "video", label: "Video input" },
+  { id: "image-generation", label: "Image generation" },
+  { id: "video-generation", label: "Video generation" },
+  { id: "audio", label: "Audio" },
+];
+
+function matchesCategory(model: RemoteModel, category: ModelCategory): boolean {
+  const caps = model.capabilities || {};
+  switch (category) {
+    case "text": return caps.text !== false && !caps.imageGeneration && !caps.videoGeneration;
+    case "photo": return Boolean(caps.imageInput);
+    case "video": return Boolean(caps.videoInput);
+    case "image-generation": return Boolean(caps.imageGeneration);
+    case "video-generation": return Boolean(caps.videoGeneration);
+    case "audio": return Boolean(caps.audio);
+    default: return true;
+  }
 }
 
 /**
@@ -61,6 +87,8 @@ export function ModelBrowser({
   const [models, setModels] = useState<RemoteModel[]>([]);
   const [query, setQuery] = useState("");
   const [freeOnly, setFreeOnly] = useState(provider === "openrouter");
+  const [category, setCategory] = useState<ModelCategory>("all");
+  const [, setActivationVersion] = useState(0);
   const lastFetch = useRef("");
 
   const suggestion = RECOMMENDED[provider]?.[0] || "";
@@ -115,6 +143,7 @@ export function ModelBrowser({
 
   const filtered = models.filter((m) => {
     if (freeOnly && !m.free) return false;
+    if (!matchesCategory(m, category)) return false;
     const q = query.toLowerCase();
     if (!q) return true;
     return m.id.toLowerCase().includes(q) || (m.name || "").toLowerCase().includes(q);
@@ -147,12 +176,16 @@ export function ModelBrowser({
       {open && (
         <div className="model-panel">
           <div className="model-panel-controls">
-            <input
-              className="model-search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter…"
-            />
+            <div className="model-search-wrap">
+              <svg className="model-search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input
+                className="model-search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search models by name or ID…"
+              />
+              {query && <button type="button" className="model-search-clear" onClick={() => setQuery("")} aria-label="Clear search">×</button>}
+            </div>
             <label className="toggle">
               <input
                 type="checkbox"
@@ -161,6 +194,19 @@ export function ModelBrowser({
               />
               <span>Free only</span>
             </label>
+          </div>
+          <div className="model-category-filters" role="group" aria-label="Filter models by capability">
+            {MODEL_CATEGORIES.map((item) => (
+              <button
+                type="button"
+                key={item.id}
+                className={category === item.id ? "active" : ""}
+                aria-pressed={category === item.id}
+                onClick={() => setCategory(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
           </div>
 
           {loading && <div className="model-status">Loading models…</div>}
@@ -177,23 +223,37 @@ export function ModelBrowser({
             {filtered.map((m) => {
               const rec = RECOMMENDED[provider]?.includes(m.id);
               const use = modelUseGuide(provider, m.id);
+              const brand = (m.id.split("/")[0] || m.name || m.id).trim();
+              const letter = brand.charAt(0).toUpperCase();
+              const providerIconSlug: Record<string, string> = { openrouter: "openrouter", huggingface: "huggingface", groq: "groq", cerebras: "cerebras", gemini: "googlegemini", mistral: "mistralai", nvidia: "nvidia", together: "togetherdotai", github: "github", ollama: "ollama", anthropic: "anthropic", openai: "openai", deepseek: "deepseek", xai: "x", "openai-compatible": "openai" };
+              const pslug = providerIconSlug[provider];
+              const iconUrl = pslug ? `https://cdn.simpleicons.org/${pslug}/${m.id === value ? "D97757" : "A3A09A"}` : "";
               return (
                 <li
                   key={m.id}
                   className={`model-item ${m.id === value ? "selected" : ""}`}
-                  onClick={() => {
-                    onChange(m.id);
-                    setOpen(false);
-                  }}
                 >
+                  <span className="model-item-icon" aria-hidden="true">
+                    {iconUrl ? <img src={iconUrl} alt="" loading="lazy" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; e.currentTarget.parentElement?.setAttribute("data-fallback", letter); }} /> : letter}
+                  </span>
                   <span className="model-id">
                     {rec && <span className="rec-badge">recommended</span>}
                     <span className="use-badge">{use.label}</span>
-                    {m.name || m.id}
+                    <span className="model-name">{m.name || m.id}</span>
+                    {m.name && m.name !== m.id && <span className="model-id-sub">{m.id}</span>}
                   </span>
                   <span className="model-meta">
+                    {m.capabilities?.imageInput && <span className="ctx-badge">vision</span>}
+                    {m.capabilities?.imageGeneration && <span className="ctx-badge">image gen</span>}
+                    {m.capabilities?.videoInput && <span className="ctx-badge">video input</span>}
+                    {m.capabilities?.videoGeneration && <span className="ctx-badge">video gen</span>}
+                    {m.capabilities?.audio && <span className="ctx-badge">audio</span>}
                     {m.free && <span className="free-badge">free</span>}
                     {m.context && <span className="ctx-badge">{(m.context / 1000).toFixed(0)}k</span>}
+                    <button type="button" className={`model-activate ${isModelActivated(provider, m.id) ? "activated" : ""}`} aria-pressed={isModelActivated(provider, m.id)} onClick={() => { setModelActivated(provider, m.id, !isModelActivated(provider, m.id)); setActivationVersion((v) => v + 1); }}>
+                      {isModelActivated(provider, m.id) ? "Activated ✓" : "Activate"}
+                    </button>
+                    <button type="button" className="model-use" onClick={() => { onChange(m.id); setOpen(false); }} title="Set as the default chat model">Use for chat</button>
                   </span>
                 </li>
               );

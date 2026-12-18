@@ -19,10 +19,12 @@ export const CORE_TOOLS = [
   "glob",
   "grep",
   "todo_write",
+  "project_memory",
   // Keep clarification and app scaffolding immediately callable. Specialist
   // tools are added on intent or discovered through tool_search.
   "ask_user",
   "template",
+  "pty_shell",
 ];
 
 /** Small general-chat set; project and specialist tools load only on demand. */
@@ -36,9 +38,81 @@ export const ASSISTANT_CORE_TOOLS = [
   "grep",
   "edit_file",
   "web_search",
+  "search_web_and_images",
   "webfetch",
   "read_pdf",
+  "project_memory",
 ];
+
+// n8n exposes a large MCP catalog, while the generic search intentionally
+// returns at most eight matches. Keep workflow-building tools discoverable as
+// a coherent pack so a broad search for "n8n workflow" cannot hide the write
+// and validation operations behind read/execute matches.
+const N8N_WORKFLOW_TOOLS = [
+  "search_projects",
+  "search_folders",
+  "search_workflows",
+  "get_workflow_details",
+  "search_nodes",
+  "get_node_types",
+  "get_workflow_best_practices",
+  "get_workflow_sdk_reference",
+  "validate_node_config",
+  "validate_workflow",
+  "create_workflow_from_code",
+  "update_workflow",
+  "test_workflow",
+  "list_credentials",
+  "explore_node_resources",
+  "search_n8n_skills",
+  "get_skill",
+].map((name) => `mcp__n8n__${name}`);
+
+const N8N_AGENT_TOOLS = [
+  "search_projects",
+  "search_agents",
+  "get_agent",
+  "create_agent",
+  "mutate_agent",
+  "validate_agent",
+  "call_agent",
+  "get_agent_builder_reference",
+  "discover_agent_assets",
+  "verify_agent_mcp_server",
+  "update_agent_integration",
+  "publish_agent",
+  "unpublish_agent",
+  "search_n8n_skills",
+  "get_skill",
+].map((name) => `mcp__n8n__${name}`);
+
+const N8N_AGENT_WORKFLOW_TOOLS = [
+  "search_projects",
+  "search_folders",
+  "search_workflows",
+  "get_workflow_details",
+  "search_nodes",
+  "get_node_types",
+  "get_workflow_best_practices",
+  "get_workflow_sdk_reference",
+  "validate_node_config",
+  "validate_workflow",
+  "create_workflow_from_code",
+  "update_workflow",
+  "test_workflow",
+  "list_credentials",
+  "search_agents",
+  "get_agent",
+  "create_agent",
+  "mutate_agent",
+  "validate_agent",
+  "call_agent",
+  "get_agent_builder_reference",
+  "discover_agent_assets",
+  "update_agent_integration",
+  "search_n8n_skills",
+  "get_skill",
+].map((name) => `mcp__n8n__${name}`);
 
 /** Add only large specialist schemas that match the current request. */
 export function intentTools(request: string): string[] {
@@ -61,6 +135,42 @@ export function intentTools(request: string): string[] {
   if (/\b(image|illustration|photo|sprite|texture|logo|icon|artwork|asset generation)\b/.test(text)) add("generate_image");
   if (/\b(desktop app|gui|graphical interface|mouse|keyboard|screenshot|visible application)\b/.test(text)) add("computer_use");
   if (/\b(task board|persistent task|task_create|task_list|task_update)\b/.test(text)) add("task");
+  if (/\b(research|compare|comparison|latest|news|sources?|citations?|cite|study|deep dive|overview|tutorial|best .*(options|tools|ways|practices)|what are the|pros and cons)\b/.test(text)) {
+    add("research_bundle");
+    add("web_search");
+    add("search_web_and_images");
+    add("scrape_web_page");
+  }
+  if (/\b(brag|launch video|demo video|promo video|show what i built|shareable video|product video)\b/.test(text)) {
+    add("make_brag_video");
+    add("make_promo_video");
+  }
+  if (/\b(public api|free api|api for|which api|find an api|api to pull|pull data from|weather api|news api|crypto api|stock api|movie api|rest api|open api)\b/.test(text)) {
+    add("search_public_apis");
+    add("web_search");
+  }
+  if (/\b(llm api|free llm|ai api|chatbot api|openai compatible|inference api|model api|gemini api|groq api|openrouter free)\b/.test(text)) {
+    add("search_free_llm_apis");
+    add("web_search");
+  }
+  if (/\b(pty|tty|interactive terminal|real terminal|repl|shell session|pseudo[- ]?terminal|not a tty)\b/.test(text)) {
+    add("pty_shell");
+  }
+
+  // Make n8n authoring available before the model needs to discover it. When
+  // the user explicitly names n8n, or describes an automation/workflow, include
+  // the relevant build tools in this turn's initial catalog. Agent-plus-
+  // workflow requests get both sets; standalone agent requests get agent tools.
+  const mentionsN8n = /\bn8n\b/.test(text);
+  const mentionsAutomation = /\b(workflow|workflows|automation|automations)\b/.test(text);
+  const mentionsAgent = /\b(agent|agents)\b/.test(text);
+  if (mentionsAutomation && mentionsAgent) {
+    for (const name of N8N_AGENT_WORKFLOW_TOOLS) add(name);
+  } else if (mentionsN8n && mentionsAgent) {
+    for (const name of N8N_AGENT_TOOLS) add(name);
+  } else if (mentionsN8n || mentionsAutomation) {
+    for (const name of N8N_WORKFLOW_TOOLS) add(name);
+  }
   return names;
 }
 
@@ -79,13 +189,14 @@ export function makeToolSearch(
   all: () => Tool[],
   activate: (names: string[]) => string[],
   coreNames: () => string[] = () => CORE_TOOLS,
+  available: (tool: Tool) => boolean = () => true,
 ): Tool {
   return {
     name: "tool_search",
     description:
       "Find and load tools that are not currently available. Only a small core set is loaded by " +
       "default to keep requests fast. Search by what you want to do (e.g. \"github\", \"pdf\", " +
-      "\"lsp\", \"image\", \"diagram\", \"project files\", \"team\", \"mcp\"), then call the matching tools normally. Recently " +
+      "\"lsp\", \"image\", \"diagram\", \"project files\", \"team\", \"mcp\", \"research\", \"pty terminal\"). For n8n use a targeted query: \"n8n workflow builder create\", \"n8n agent builder\", or \"n8n agent workflow builder\" when both are needed. Then call the loaded tools normally. Recently " +
       "loaded tools stay available; search again if a tool is no longer loaded.",
     parameters: {
       type: "object",
@@ -103,8 +214,39 @@ export function makeToolSearch(
       if (!q) return "Provide a query.";
 
       const ql = q.toLowerCase();
-      const everything = all();
+      const everything = all().filter(available);
       const unavailable = new Set(["tool_search", ...coreNames()]);
+
+      // Treat n8n as a capability namespace, not a text match. The general
+      // scorer is capped at eight results and tends to return search/execute
+      // tools first, which previously caused the model to miss create/update.
+      if (/\bn8n\b/.test(ql) && /\b(agent|agents)\b/.test(ql) && /\b(workflow|workflows|automation|automations)\b/.test(ql)) {
+        const byName = new Map(everything.map((tool) => [tool.name, tool]));
+        const selected = N8N_AGENT_WORKFLOW_TOOLS.map((name) => byName.get(name)).filter((tool): tool is Tool => !!tool);
+        if (selected.length) {
+          const names = selected.map((tool) => tool.name);
+          const newly = activate(names);
+          return `Loaded ${names.length} n8n agent-and-workflow building tool(s): ${names.join(", ")}\n\nThis pack supports building and validating both an n8n agent and its workflow. Newly activated: ${newly.join(", ") || "none; already active"}.`;
+        }
+      }
+      if (/\bn8n\b/.test(ql) && /\b(agent|agents)\b/.test(ql)) {
+        const byName = new Map(everything.map((tool) => [tool.name, tool]));
+        const selected = N8N_AGENT_TOOLS.map((name) => byName.get(name)).filter((tool): tool is Tool => !!tool);
+        if (selected.length) {
+          const names = selected.map((tool) => tool.name);
+          const newly = activate(names);
+          return `Loaded ${names.length} n8n agent tool(s): ${names.join(", ")}\n\nUse these discovered agent tools for n8n agent tasks. Newly activated: ${newly.join(", ") || "none; already active"}.`;
+        }
+      }
+      if (/\bn8n\b/.test(ql) && /\b(workflow|workflows|automation|automations|build|create|edit|update)\b/.test(ql)) {
+        const byName = new Map(everything.map((tool) => [tool.name, tool]));
+        const selected = N8N_WORKFLOW_TOOLS.map((name) => byName.get(name)).filter((tool): tool is Tool => !!tool);
+        if (selected.length) {
+          const names = selected.map((tool) => tool.name);
+          const newly = activate(names);
+          return `Loaded ${names.length} n8n workflow-building tool(s): ${names.join(", ")}\n\nThis pack includes workflow creation/update and validation. Newly activated: ${newly.join(", ") || "none; already active"}.`;
+        }
+      }
 
       const scored = everything
         .filter((t) => !unavailable.has(t.name))

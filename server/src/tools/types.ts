@@ -10,6 +10,7 @@ export interface ShellHandle {
   cwd: string;
   pid?: number;
   output: string;
+  lastOutputAt: number;
   readOffset: number;
   done: boolean;
   exitCode: number | null;
@@ -27,11 +28,21 @@ export interface ShellReadResult {
 }
 
 export interface ShellCapability {
-  start(command: string, cwd: string, timeoutMs?: number, signal?: AbortSignal, stdinInput?: string, envOverrides?: Record<string, string>): ShellHandle;
+  start(command: string, cwd: string, timeoutMs?: number, signal?: AbortSignal, stdinInput?: string, envOverrides?: NodeJS.ProcessEnv, argv?: string[], displayCommand?: string): ShellHandle;
   read(id: string, sinceOffset?: number): ShellReadResult | null;
   kill(id: string): boolean;
   list(): ShellHandle[];
   get?(id: string): ShellHandle | undefined;
+  findRunning?(command: string, cwd: string): ShellHandle | undefined;
+}
+
+export interface PtyCapability {
+  start(id: string, cwd: string, cols?: number, rows?: number): Promise<{ id: string; cwd: string; created: boolean }>;
+  write(id: string, data: string): boolean;
+  read(id: string, sinceOffset?: number): { output: string; offset: number; done: boolean; exitCode: number | null } | null;
+  resize(id: string, cols: number, rows: number): boolean;
+  kill(id: string): boolean;
+  list?(): Array<{ id: string; cwd: string; done: boolean; exitCode: number | null; createdAt: number; lastOutputAt: number; cols: number; rows: number }>;
 }
 
 export type TaskStatus = "pending" | "in_progress" | "completed" | "failed" | "cancelled";
@@ -248,6 +259,8 @@ export interface ToolContext {
 
   /** Background shell manager (bash_output / kill_shell). */
   shells?: ShellCapability;
+  /** Real PTY sessions for interactive/TTY commands. */
+  pty?: PtyCapability;
   /** Persistent task board (task_create / task_list / …). */
   tasks?: TaskStoreCapability;
   /** Skills loaded from .claude/skills (skill tool). */

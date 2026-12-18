@@ -97,7 +97,9 @@ export const browserTool: Tool = {
           // Show the preview when the document is usable. Waiting for networkidle
           // can add seconds to apps that stream, poll, or load assets in the background.
           const response = await page.goto(target, { waitUntil: "domcontentloaded", timeout: 15000 });
-          return `Navigated to ${target} (${response?.status()})`;
+          const shot = `/tmp/preview-${Date.now()}.png`;
+          try { await page.screenshot({ path: shot, fullPage: false }); } catch {}
+          return `Navigated to ${target} (${response?.status()})\nScreenshot: ${shot}`;
         }
 
         case "click": {
@@ -128,7 +130,7 @@ export const browserTool: Tool = {
         case "screenshot": {
           const path = `/tmp/preview-${Date.now()}.png`;
           await page.screenshot({ path, fullPage: args.options?.fullPage ?? true });
-          return `Screenshot saved to ${path}`;
+          return `Screenshot saved to ${path}\nScreenshot: ${path}`;
         }
 
         case "get_text": {

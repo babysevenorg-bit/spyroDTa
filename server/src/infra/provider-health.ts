@@ -20,7 +20,7 @@ const PROBE_TIMEOUT_MS = 6000;
  * fall back to a tiny `/chat/completions` probe (which fails with 400/401 —
  * both meaning "reachable") instead of reporting them as down.
  */
-const NO_MODELS_ENDPOINT = new Set(["gemini"]);
+const NO_MODELS_ENDPOINT = new Set(["gemini", "kilocode", "cloudflare"]);
 
 async function probeViaChat(
   id: string,

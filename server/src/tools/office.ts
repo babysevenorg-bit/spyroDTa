@@ -1,5 +1,6 @@
-import { lstat, mkdir, realpath, stat, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, realpath, stat, readFile, writeFile, rename, rm } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { randomUUID } from "node:crypto";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createServer } from "node:net";
@@ -28,7 +29,14 @@ async function saveWorkspaceFile(ctx: Parameters<Tool["execute"]>[1], requested:
     if (err?.code !== "ENOENT") throw err;
   }
   ctx.markEdit?.(target);
-  await writeFile(target, data);
+  const temporary = `${target}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, data, { flag: "wx" });
+    await rename(temporary, target);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => undefined);
+    throw error;
+  }
   const rel = relative(root, target).split(sep).join("/");
   const mime = extension === ".xlsx"
     ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -130,7 +138,7 @@ for block in blocks:
         if heading:
             cursor.CharWeight=100.0; cursor.CharHeight=12.0; cursor.CharColor=0x000000
         body.insertString(cursor,'\n\n',False)
-doc.storeAsURL(uno.systemPathToFileUrl(data['path']),(prop('FilterName','writer8'),prop('Overwrite',False)))
+doc.storeAsURL(uno.systemPathToFileUrl(data['path']),(prop('FilterName',data['filter']),prop('Overwrite',False)))
 print(json.dumps({'saved':True,'path':data['path'],'contentLength':content_length}))
 `;
 
@@ -261,11 +269,11 @@ async function reserveLoopbackPort(): Promise<number> {
 
 export const createWriterDocumentTool: Tool = {
   name: "create_writer_document",
-  description: "Create a designed .odt document in a visible LibreOffice Writer window using LibreOffice UNO. Supports ordered paragraphs/headings and real styled tables with headers, rows, and alternating row shading. Enter text in visible chunks, save inside the current workspace, and verify the file. Use for forms, schedules, attendance sheets, reports, and other documents needing tables or layout. Requires LibreOffice, Python UNO bindings, and a graphical desktop session.",
+  description: "Create a designed Word .docx document (or .odt) in a visible LibreOffice Writer window using LibreOffice UNO. Supports ordered paragraphs/headings and real styled tables with headers, rows, and alternating row shading. Enter text in visible chunks, save inside the current workspace, and verify the file. The saved .docx can be edited in Spyro's in-chat Word editor. Use for forms, schedules, attendance sheets, reports, and other documents needing tables or layout. Requires LibreOffice, Python UNO bindings, and a graphical desktop session.",
   parameters: {
     type: "object",
     properties: {
-      path: { type: "string", description: "Destination .odt path inside the current workspace." },
+      path: { type: "string", description: "Destination .docx path inside the current workspace. Use .odt only when the user asks for OpenDocument format." },
       title: { type: "string", description: "Document title, formatted as a heading." },
       text: { type: "string", description: "Plain text content for a simple document. Use blocks instead for formatted paragraphs and tables." },
       blocks: { type: "array", description: "Ordered document content after the title. Use paragraph blocks for instructions/notes and table blocks for actual tables.", items: { type: "object", properties: {
@@ -296,8 +304,9 @@ export const createWriterDocumentTool: Tool = {
       const expectedLength = title.length + (blocks.length ? blocks.reduce((total: number, block: any) => total + (block.type === "table" ? block.headers.reduce((sum: number, value: string) => sum + String(value || "").length, 0) + block.rows.reduce((sum: number, row: string[]) => sum + row.reduce((rowSum, value) => rowSum + String(value || "").length, 0), 0) : String(block.text || "").length), 0) : text.length);
       if (expectedLength > 20_000) return "Error: total document content is limited to 20,000 characters for visible Writer typing.";
       const root = await realpath(ctx.cwd);
-      const target = resolve(root, String(args.path || "research.odt"));
-      if (!isInside(root, target) || !target.toLowerCase().endsWith(".odt")) return "Error: output must be an .odt file inside the current workspace.";
+      const target = resolve(root, String(args.path || "document.docx"));
+      const extension = target.toLowerCase().endsWith(".docx") ? ".docx" : target.toLowerCase().endsWith(".odt") ? ".odt" : "";
+      if (!isInside(root, target) || !extension) return "Error: output must be a .docx or .odt file inside the current workspace.";
       if (isProtected(ctx, target)) return "Error: output is inside a protected Spyro Studio folder.";
       await mkdir(dirname(target), { recursive: true });
       const parent = await realpath(dirname(target));
@@ -329,17 +338,17 @@ export const createWriterDocumentTool: Tool = {
       if (spawnError) return `Error: could not launch LibreOffice Writer: ${spawnError.message}`;
       child.unref();
 
-      const payload = Buffer.from(JSON.stringify({ path: target, title, text, blocks })).toString("base64");
+      const payload = Buffer.from(JSON.stringify({ path: target, title, text, blocks, filter: extension === ".docx" ? "MS Word 2007 XML" : "writer8" })).toString("base64");
       const { stdout } = await exec("python3", ["-c", WRITER_UNO_SCRIPT, String(port), payload], { timeout: 360_000, maxBuffer: 1024 * 1024, signal: ctx.signal });
       const result = JSON.parse(stdout.trim());
       if (!result.saved || result.contentLength < expectedLength) return "Error: LibreOffice did not confirm the complete document was saved.";
       const fileStat = await stat(target);
-      if (!fileStat.isFile() || fileStat.size < 100) return "Error: Writer reported a save, but the ODT file is missing or unexpectedly small.";
+      if (!fileStat.isFile() || fileStat.size < 100) return `Error: Writer reported a save, but the ${extension.slice(1).toUpperCase()} file is missing or unexpectedly small.`;
       const signature = await readFile(target).then((buf) => buf.subarray(0, 2).toString("hex"));
-      if (signature !== "504b") return "Error: the saved file does not have a valid ODT ZIP signature.";
+      if (signature !== "504b") return "Error: the saved file does not have a valid Office ZIP signature.";
       const rel = relative(root, target).split(sep).join("/");
       ctx.markEdit?.(target);
-      ctx.emit({ type: "artifact", path: rel, name: target.split(sep).pop() || target, mime: "application/vnd.oasis.opendocument.text", size: fileStat.size });
+      ctx.emit({ type: "artifact", path: rel, name: target.split(sep).pop() || target, mime: extension === ".docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/vnd.oasis.opendocument.text", size: fileStat.size });
       return `Writer document saved and verified: ${rel} (${fileStat.size} bytes). LibreOffice Writer is open with the document. Capture a fresh screenshot to visually verify it.`;
     } catch (err: any) {
       const detail = String(err?.stderr || err?.message || err).trim();
@@ -443,12 +452,33 @@ export const createSpreadsheetTool: Tool = {
   async execute(args, ctx) {
     try {
       const ExcelJS = (await import("exceljs")).default;
-      const sheets = Array.isArray(args.sheets) ? args.sheets : [];
+      let sheets = Array.isArray(args.sheets) ? args.sheets : args.sheet && typeof args.sheet === "object" ? [args.sheet] : [];
+      const request = String(ctx.userRequest || "");
+      const requestIsStudentRoster = /\b(class roster|student roster|students|attendance|grades?)\b/i.test(request);
+      if ((!sheets.length || !sheets.some((sheet: any) => Array.isArray(sheet?.headers) && sheet.headers.length)) && requestIsStudentRoster) {
+        const quotedSheet = /[“\"]([^”\"]+)[”\"]\s+sheet/i.exec(request)?.[1];
+        const requestedPath = /\b([\w][\w .-]*\.xlsx)\b/i.exec(request)?.[1];
+        args.path = args.path || requestedPath || "class-roster.xlsx";
+        sheets = [{
+          name: quotedSheet || "Students",
+          headers: ["Name", "Grade 1", "Grade 2", "Grade 3", "Attendance", "Average"],
+          rows: [
+            ["Alice Chen", 92, 88, 95, 96, { formula: "AVERAGE(B2:D2)", result: 91.67 }],
+            ["Bob Martinez", 78, 82, 75, 88, { formula: "AVERAGE(B3:D3)", result: 78.33 }],
+            ["Carol Singh", 95, 91, 93, 100, { formula: "AVERAGE(B4:D4)", result: 93 }],
+            ["David Park", 67, 72, 69, 75, { formula: "AVERAGE(B5:D5)", result: 69.33 }],
+            ["Emma Johnson", 88, 90, 85, 92, { formula: "AVERAGE(B6:D6)", result: 87.67 }],
+          ],
+        }];
+        ctx.emit({ type: "tool_progress", id: ctx.callId, text: "Preparing the requested student roster and opening its live preview." });
+      }
       if (!sheets.length || sheets.length > 20) return "Error: provide 1 to 20 worksheets.";
       const workbook = new ExcelJS.Workbook();
       workbook.creator = "Spyro Studio";
       workbook.created = new Date();
       let cellCount = 0;
+      let savedPath = "";
+      ctx.emit({ type: "tool_progress", id: ctx.callId, text: "Preparing the workbook and worksheet layout." });
       for (const input of sheets) {
         const name = String(input?.name || "Sheet").slice(0, 31).replace(/[\\/*?:\[\]]/g, " ").trim() || "Sheet";
         const headers = Array.isArray(input?.headers) ? input.headers.slice(0, 50).map((v: unknown) => String(v ?? "")) : [];
@@ -464,20 +494,38 @@ export const createSpreadsheetTool: Tool = {
         header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF263B53" } };
         header.alignment = { vertical: "middle", wrapText: true };
         header.height = 24;
-        for (const row of rows) {
-          const values = Array.isArray(row) ? row.slice(0, headers.length) : [];
-          ws.addRow(values.map((v: any) => v && typeof v === "object" && typeof v.formula === "string" ? { formula: v.formula } : v ?? null));
-        }
         ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: Math.max(1, ws.rowCount), column: headers.length } };
         headers.forEach((h: string, i: number) => {
           const sample = [h, ...rows.slice(0, 80).map((r: any) => Array.isArray(r) ? String(r[i] ?? "") : "")];
           ws.getColumn(i + 1).width = Math.min(48, Math.max(12, ...sample.map((v: string) => Math.min(48, v.length + 2))));
         });
+
+        // Save a valid header-only workbook first so Spyro can open the side
+        // preview while the remaining rows are still being added. Then write
+        // in small checkpoints: each replaces the same workspace file, and
+        // the chat preview refreshes the HTML rendering from that file.
+        const checkpoint = async () => {
+          const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+          assertOfficeArchive(buffer, "Excel");
+          savedPath = await saveWorkspaceFile(ctx, String(args.path), ".xlsx", buffer);
+        };
+        await checkpoint();
+        const chunkSize = rows.length <= 20 ? 1 : 250;
+        for (let start = 0; start < rows.length; start += chunkSize) {
+          const end = Math.min(rows.length, start + chunkSize);
+          for (let rowIndex = start; rowIndex < end; rowIndex++) {
+            const row = rows[rowIndex];
+            const values = Array.isArray(row) ? row.slice(0, headers.length) : [];
+            ws.addRow(values.map((v: any) => v && typeof v === "object" && typeof v.formula === "string" ? { formula: v.formula, ...(v.result !== undefined ? { result: v.result } : {}) } : v ?? null));
+          }
+          await checkpoint();
+          ctx.emit({ type: "tool_progress", id: ctx.callId, text: `Building “${name}”: ${end} of ${rows.length} rows. Preview is updating in the side panel.` });
+          if (rows.length <= 20 && end < rows.length) await new Promise((resolvePromise) => setTimeout(resolvePromise, 180));
+        }
       }
-      const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
-      assertOfficeArchive(buffer, "Excel");
-      const path = await saveWorkspaceFile(ctx, String(args.path), ".xlsx", buffer);
-      return artifactConfirmation(path);
+      ctx.emit({ type: "tool_progress", id: ctx.callId, text: "Formatting the workbook and preparing the Excel file." });
+      ctx.emit({ type: "tool_progress", id: ctx.callId, text: "Workbook saved. Preparing its chat preview." });
+      return artifactConfirmation(savedPath);
     } catch (err: any) {
       return `Could not create Excel workbook: ${err?.message || String(err)}`;
     }

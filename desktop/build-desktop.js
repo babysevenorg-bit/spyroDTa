@@ -5,6 +5,7 @@ const { spawnSync } = require("node:child_process");
 const { collectDeps, pruneNativeDeps } = require("../packaging/deps");
 
 const ROOT = path.join(__dirname, "..");
+const SERVER_MODULES = path.join(ROOT, "server", "node_modules");
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
 const target = (process.argv[2] || process.platform).toLowerCase();
 
@@ -25,18 +26,25 @@ const common = {
   productName: "Spyro Studio",
   copyright: "Copyright © Spyro Technologies",
   artifactName: "${productName}-${version}-${arch}.${ext}",
+  // asar: false keeps all files unpacked so the Node server can use fs.*
+  // to read its own dist files and node_modules. This is more reliable than
+  // asar for bundling a Node.js server inside Electron.
+  asar: false,
   directories: { output: "dist-desktop", buildResources: "desktop/build" },
   publish: null,
   files: [
     "desktop/main.js",
     "desktop/preload.js",
+    "desktop/max-stack.js",
+    "desktop/onboarding.html",
+    "desktop/onboarding-preload.js",
+    "server/dist",
     "!**/*.map",
   ],
   extraResources: [
-    { from: "server/dist", to: "app/server/dist" },
-    { from: "server/package.json", to: "app/server/package.json" },
     { from: ".desktop-stage/server_modules", to: "app/server/node_modules", filter: ["**/*"] },
     { from: "web/dist", to: "app/web/dist" },
+    { from: "OpenHands-main/build", to: "app/max-build" },
     { from: "LICENSE", to: "LICENSE" },
     { from: "packaging/runtime", to: "runtime", filter: ["**/*"] },
   ],
@@ -84,7 +92,10 @@ const common = {
 function includeRuntime() {
   const win = path.join(ROOT, "packaging", "runtime", "node.exe");
   const nix = path.join(ROOT, "packaging", "runtime", "bin", "node");
-  return fs.existsSync(win) || fs.existsSync(nix);
+  const uvWin = path.join(ROOT, "packaging", "runtime", "uv.exe");
+  const uvNix = path.join(ROOT, "packaging", "runtime", "bin", "uv");
+  // Include runtime if Node is available OR if uv (for Spyro Max) is bundled
+  return fs.existsSync(win) || fs.existsSync(nix) || fs.existsSync(uvWin) || fs.existsSync(uvNix);
 }
 
 console.log(`\nSpyro Studio — desktop installer (${target})\n`);
@@ -93,12 +104,23 @@ function stageServerModules() {
   const dest = path.join(ROOT, ".desktop-stage", "server_modules");
   fs.rmSync(path.join(ROOT, ".desktop-stage"), { recursive: true, force: true });
   fs.mkdirSync(dest, { recursive: true });
+
+  // Copy server's own node_modules (packages npm could not hoist to root).
+  if (fs.existsSync(SERVER_MODULES)) {
+    fs.cpSync(SERVER_MODULES, dest, { recursive: true });
+  }
+
+  // Collect server's dependencies that npm hoisted to the root node_modules
   const deps = collectDeps();
   for (const dep of deps) {
-    fs.cpSync(dep.source, path.join(dest, dep.name), { recursive: true });
+    const targetPath = path.join(dest, dep.name);
+    if (!fs.existsSync(targetPath)) {
+      fs.cpSync(dep.source, targetPath, { recursive: true });
+    }
   }
+
   pruneNativeDeps(dest);
-  log(`staged ${deps.length} runtime deps`);
+  log(`staged server node_modules + ${deps.length} hoisted deps`);
 }
 
 if (!fs.existsSync(path.join(ROOT, "server", "dist", "index.js"))) {
@@ -113,11 +135,11 @@ if (!fs.existsSync(path.join(ROOT, "web", "dist", "index.html"))) {
 const runtime = includeRuntime();
 log(runtime ? "bundling Node runtime" : "using system Node (no packaged runtime)");
 
+// Select target platform(s).
 const args = ["--" + (target === "macos" ? "mac" : target)];
 
 if (process.env.CF_DESKTOP_TARGETS) {
   const wanted = process.env.CF_DESKTOP_TARGETS.split(",").map((s) => s.trim());
-  // electron-builder uses "win", not "windows", as the config key.
   const key = target === "macos" ? "mac" : target === "windows" ? "win" : target;
   common[key] = { ...common[key], target: wanted.map((t) => ({ target: t, arch: ["x64"] })) };
 }

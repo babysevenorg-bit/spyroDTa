@@ -22,7 +22,7 @@ export function Welcome({ onContinue, onSignIn }: { onContinue: () => void; onSi
           Welcome to <span className="grad">Spyro Studio</span>
         </h1>
         <p className="welcome-lede">
-          A free coding studio for developers and researchers. Write code with an agent beside you, explore
+          A free coding studio by Spyro Technologies. Write code with an agent beside you, explore
           ideas, and keep everything on your own machine.
         </p>
 

@@ -12,6 +12,23 @@ export interface Todo {
   status: "pending" | "in_progress" | "completed";
 }
 
+export interface WebImageResult {
+  imageUrl: string;
+  thumbnailUrl: string;
+  title: string;
+  sourceUrl: string;
+  description?: string;
+}
+
+export interface VideoResult {
+  videoId: string;
+  title: string;
+  channel: string;
+  url: string;
+  thumbnailUrl: string;
+  description?: string;
+}
+
 export type TaskStatus = "pending" | "in_progress" | "completed" | "failed" | "cancelled";
 
 export interface Task {
@@ -120,8 +137,17 @@ export interface InstalledPlugin {
 
 export type NotifyLevel = "info" | "success" | "warning" | "error";
 
+export interface ChatAttachment {
+  name: string;
+  kind: "image" | "video" | "pdf" | "text" | "file";
+  mediaType?: string;
+  /** data URL for inline preview (images / small videos). */
+  dataUrl?: string;
+  size?: number;
+}
+
 export type ChatItem =
-  | { kind: "user"; text: string; id?: string; edited?: boolean; attachments?: string[] }
+  | { kind: "user"; text: string; id?: string; edited?: boolean; attachments?: ChatAttachment[] }
   | {
       kind: "assistant";
       text: string;
@@ -133,6 +159,9 @@ export type ChatItem =
     }
   | { kind: "system"; text: string }
   | { kind: "artifact"; path: string; name: string; mime: string; size: number }
+  | { kind: "images"; id: string; query: string; images: WebImageResult[] }
+  | { kind: "videos"; id: string; query: string; videos: VideoResult[] }
+  | { kind: "suggestions"; id: string; query: string; suggestions: string[] }
   | {
       kind: "tool";
       id: string;
@@ -142,6 +171,8 @@ export type ChatItem =
       status: "running" | "done" | "denied";
       progress?: string;
       diff?: string;
+      images?: WebImageResult[];
+      videos?: VideoResult[];
     }
   | { kind: "error"; text: string }
   | { kind: "notification"; title: string; body?: string; level: NotifyLevel }
@@ -233,7 +264,9 @@ export interface ShellInfo {
   cwd: string;
   done: boolean;
   exitCode: number | null;
+  timedOut?: boolean;
   startedAt: number;
+  lastOutputAt: number;
   finishedAt?: number;
   tail: string;
 }

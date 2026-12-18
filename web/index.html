@@ -14,6 +14,8 @@
     <meta name="apple-mobile-web-app-title" content="Claude-Free" />
   </head>
   <body>
+    <div id="spyro-boot-bar" style="position:fixed;top:0;left:0;height:3px;width:35%;background:#d97757;z-index:99999;box-shadow:0 0 12px rgba(217,119,87,.6);transition:width .4s ease,opacity .3s ease"></div>
+    <script>window.__spyroBoot=setInterval(()=>{var b=document.getElementById('spyro-boot-bar');if(!b)return clearInterval(window.__spyroBoot);var w=parseFloat(b.style.width);b.style.width=Math.min(92,w+Math.random()*18)+'%';},350);window.__spyroBootDone=()=>{var b=document.getElementById('spyro-boot-bar');if(!b)return; b.style.width='100%'; b.style.opacity='0'; setTimeout(()=>b.remove(),350); clearInterval(window.__spyroBoot);};</script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
     <script type="module" src="/src/service-worker.ts"></script>

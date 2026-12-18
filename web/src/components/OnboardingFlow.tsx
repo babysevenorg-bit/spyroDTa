@@ -1,7 +1,43 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "./Icon";
 
-export type Mode = "chat" | "ide" | "idea";
+export type Mode = "chat" | "idea";
+
+/** First-run choice between the original Studio and the edited app Builder. */
+export function SpyroExperienceChoice({ onLite, onMax }: { onLite: () => void; onMax: () => void }) {
+  return (
+    <div className="ways">
+      <div className="ways-bg" aria-hidden="true" />
+      <div className="ways-inner">
+        <span className="ways-eyebrow">Choose your experience</span>
+        <h2 className="ways-title">How do you want to <span className="grad">build with Spyro?</span></h2>
+        <p className="ways-sub">Choose the interface you want to open.</p>
+        <div className="ways-grid spyro-experience-grid">
+          <button className="way-card spyro-experience-card" style={{ ["--tint" as any]: "#7c6cff", ["--i" as any]: 0 } as React.CSSProperties} onClick={onLite}>
+            <div className="way-art spyro-experience-art"><span>✦</span></div>
+            <div className="way-body">
+              <span className="ways-eyebrow">Original Spyro Studio</span>
+              <h3 className="way-name">Spyro Lite</h3>
+              <p className="way-tagline">Chat, projects, and Idea Box</p>
+              <p className="way-blurb">The original Spyro workspace for questions, exploring ideas, and working with your projects.</p>
+              <span className="way-go">Continue with Lite <Icon name="arrow" size={15} /></span>
+            </div>
+          </button>
+          <button className="way-card spyro-experience-card" style={{ ["--tint" as any]: "#f5a524", ["--i" as any]: 1 } as React.CSSProperties} onClick={onMax}>
+            <div className="way-art spyro-experience-art"><span>⚡</span></div>
+            <div className="way-body">
+              <span className="ways-eyebrow">Powered by OpenHands</span>
+              <h3 className="way-name">Spyro Max Beta</h3>
+              <p className="way-tagline">Describe it. Build it. Preview it.</p>
+              <p className="way-blurb">Build and edit complete websites and apps in Spyro Max.</p>
+              <span className="way-go">Open Spyro Max Beta <Icon name="arrow" size={15} /></span>
+            </div>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 interface Card {
   id: Mode;
@@ -33,22 +69,6 @@ const CARDS: Card[] = [
     minutes: "Best for thinking, not building",
   },
   {
-    id: "ide",
-    title: "IDE",
-    tagline: "A real editor, agent beside it",
-    blurb:
-      "A full editor with tabs, search, an integrated terminal, git, a database browser and an extension marketplace — with the agent docked to the side.",
-    art: "/art/ide.jpg",
-    tint: "#7c6cff",
-    glyph: "ide",
-    bullets: [
-      "Code on your own — hide the agent entirely",
-      "Rename, delete, run and debug in place",
-      "See servers and databases without leaving the editor",
-    ],
-    minutes: "Best for day-to-day development",
-  },
-  {
     id: "idea",
     title: "Idea Box",
     tagline: "Describe it, get something real",
@@ -74,9 +94,9 @@ export function ThreeWays({ onPick }: { onPick: (m: Mode) => void }) {
       <div className="ways-inner">
         <span className="ways-eyebrow">You're in</span>
         <h2 className="ways-title">
-          You can use Spyro Studio in <span className="grad">three ways</span>
+          You can use Spyro Studio in <span className="grad">two ways</span>
         </h2>
-        <p className="ways-sub">Pick one to start. You can switch or use all three at any time.</p>
+        <p className="ways-sub">Pick one to start. You can switch or use both at any time.</p>
 
         <div className="ways-grid">
           {CARDS.map((c, i) => (
@@ -122,7 +142,7 @@ export function ModeIntro({ card, onBack, onContinue }: { card: Card; onBack: ()
       <div className="intro-bg" aria-hidden="true" />
       <div className={`intro-inner${shown ? " in" : ""}`} ref={ref}>
         <button className="intro-back" onClick={onBack}>
-          ‹ All three ways
+          ‹ Both experiences
         </button>
 
         <div className="intro-art">

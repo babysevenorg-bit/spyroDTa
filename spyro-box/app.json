@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "Spyro",
+    "slug": "spyro-box",
+    "version": "0.1.0",
+    "orientation": "default",
+    "userInterfaceStyle": "dark",
+    "scheme": "spyro",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "tech.spyro.box"
+    },
+    "android": {
+      "package": "tech.spyro.box"
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Spyro to scan QR codes to connect to your desktop and preview links."
+        }
+      ],
+      "expo-status-bar"
+    ]
+  }
+}

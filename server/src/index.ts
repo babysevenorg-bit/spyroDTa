@@ -5,11 +5,15 @@ import { installFetch } from "./infra/http.js";
 // works. This must run before any provider/model/MCP code makes a request.
 installFetch();
 
-import { createServer, request as httpRequest } from "node:http";
-import { readFile, stat } from "node:fs/promises";
+import http, { createServer, request as httpRequest } from "node:http";
+import { randomBytes, randomUUID } from "node:crypto";
+import { redactSecrets, scanForSecrets } from "./secret-scan.js";
+import { readFile, stat, cp } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { createReadStream, existsSync, statSync, lstatSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, renameSync, copyFileSync, realpathSync, chmodSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { promisify } from "node:util";
+const execFileAsync = promisify(execFile);
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -41,7 +45,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer, WebSocket } from "ws";
 import { CollabHub, VIEWER_MESSAGES, isLoopback, roomFromRequest, type CollabMember, type CollabRole } from "./collab.js";
 import { CATALOG } from "./plugins/catalog.js";
-import { loadConfig, saveModelConfig, writeConfigFile, readConfigFile, DEFAULT_PORT, DEFAULT_PRESETS, DEFAULT_BASE_URLS, FREE_PROVIDER_INFO, APP_ROOT, getAppVersion, type ModelConfig } from "./config.js";
+import { loadConfig, saveModelConfig, writeConfigFile, readConfigFile, DEFAULT_PORT, DEFAULT_PRESETS, DEFAULT_BASE_URLS, DEFAULT_WORKSPACE, FREE_PROVIDER_INFO, APP_ROOT, getAppVersion, SPYRO_BRAND, SPYRO_TRADEMARK, DEFAULT_OWNER, type ModelConfig } from "./config.js";
 import { createProvider } from "./providers/index.js";
 import { ToolRegistry, type SessionExportData } from "./tools/index.js";
 import { Agent } from "./agent/loop.js";
@@ -49,14 +53,14 @@ import { loadPlugins } from "./plugins/loader.js";
 import { CommandLoader } from "./infra/commands.js";
 import { AgentLoader } from "./infra/agents.js";
 import { PluginManager } from "./infra/plugins.js";
-import { loadProjectSettings } from "./infra/settings.js";
+import { loadGlobalSettings, loadProjectSettings } from "./infra/settings.js";
 import { CheckpointStore } from "./infra/checkpoints.js";
 import { OutputStyleLoader } from "./infra/output-styles.js";
 import { runStatusLine } from "./infra/statusline.js";
 import { FileSnapshotStore } from "./infra/snapshot.js";
 import { checkProviders } from "./infra/provider-health.js";
 import { checkForUpdate } from "./infra/updates.js";
-import { detectSupport } from "./infra/sandbox.js";
+import { detectSupport, resetSandboxSupportCache } from "./infra/sandbox.js";
 import { shellName as resolvedShell } from "./infra/shell.js";
 import {
   pkce,
@@ -67,6 +71,7 @@ import {
   exchangeCode,
   parseCallback,
   getToken,
+  githubCliToken,
   setToken,
   clearToken,
   type PendingAuth,
@@ -82,21 +87,181 @@ import { findDatabases, listTables, tableSchema, runQuery, updateCell, describeD
 import { runDiagnostics } from "./diagnostics.js";
 import { Accounts } from "./accounts.js";
 import { WorkspaceWatcher } from "./watcher.js";
-import { urlsFromOutput, listeningPorts, labelFor, portFromCommand, spyroReservedPorts, type PortInfo } from "./ports.js";
+import { explicitPortsFromCommand, urlsFromOutput, listeningPorts, labelFor, portFromCommand, spyroReservedPorts, type PortInfo } from "./ports.js";
+import { processTerminationRisk } from "./infra/command-guard.js";
 import { ShellManager } from "./infra/shells.js";
+import { PtyManager } from "./infra/pty.js";
 import { TaskStore } from "./infra/tasks.js";
 import { SkillLoader } from "./infra/skills.js";
 import { McpManager, loadMcpConfig } from "./infra/mcp.js";
+import { createSandboxKey, grantSandboxGrowth, listSandboxKeys, reserveSandboxProjectReview, reserveSandboxRequest, revokeSandboxKey, SANDBOX_MAX_INPUT_CHARS } from "./infra/sandbox-keys.js";
+import { SPYRO_SANDBOX_WEB_SDK } from "./infra/sandbox-sdk.js";
+import { ensureScraplingRuntime, scraplingRuntime, scraplingSetupStatus } from "./infra/scrapling.js";
+import { handleBuilderRequest } from "./builder-service.js";
 import { CronScheduler } from "./infra/cron.js";
 import { MemoryLoader } from "./infra/memory.js";
 import { SessionStore, type SessionWorkspace } from "./infra/sessions.js";
 import { appendRunTrace } from "./infra/run-traces.js";
+import { MaxConversationStore } from "./max/conversation-store.js";
+import { MaxConversationRuntime } from "./max/conversation-runtime.js";
+import { MaxBashEventStore } from "./max/bash-event-store.js";
+import { handleMaxBashHttp } from "./max/bash-adapter.js";
+import { attachMaxConversationSocket, handleMaxConversationHttp } from "./max/http-adapter.js";
+import { handleMaxLlmCatalogHttp } from "./max/llm-catalog-adapter.js";
+import { handleMaxWorkspaceHttp } from "./max/workspace-adapter.js";
+import { handleMaxToolsHttp } from "./max/tools-adapter.js";
+import { handleMaxServerInfoHttp } from "./max/server-info-adapter.js";
+import { handleMaxAutomationHttp } from "./max/automation-adapter.js";
+import { handleMaxProfilesHttp } from "./max/profiles-adapter.js";
+import { handleSpyroBoxHttp } from "./spyro-box.js";
+import { listSpyroApps, startSpyroApp, stopSpyroApp } from "./spyro-apps.js";
+import { handleAutomationsHttp, startTelegramPolling, setBuilderRunner } from "./automations-api.js";
+import { getTelegramConfig, saveTelegramConfig } from "./channels/telegram.js";
 import { extractPdfText } from "./infra/pdf.js";
 import { extractDocxText } from "./infra/docx.js";
+import { officeKind, officePreviewBuffer, officeRelativePath, readOfficeDocument, saveOfficeDocument } from "./office-edit.js";
+import { serveImageProxy } from "./image-proxy.js";
+import { autoImageQuery, suggestFollowUps } from "./auto-images.js";
+import { findWebImages, type WebImageResult } from "./tools/websearch-images.js";
 import { artifactsMentionedByShell } from "./infra/artifacts.js";
 import { PermissionEngine, type PermissionRules, emptyRules } from "./infra/permissions.js";
 import { HookRunner } from "./infra/hooks.js";
+import { handleSpyroOpenAIRequest } from "./infra/spyro-openai.js";
 import type { Provider, ContentPart } from "./types.js";
+import type { AgentEvents } from "./agent/loop.js";
+
+/** Absolute path to the OpenHands Agent Canvas build directory. Served from /max/ on port 8791. */
+// Check multiple possible locations: dev (OpenHands-main/build) and desktop (max-build)
+export const MAX_BUILD_DIR = (() => {
+  const candidates = [
+    resolve(APP_ROOT, "OpenHands-main", "build", "client"),
+    resolve(APP_ROOT, "OpenHands-main", "build"),
+    resolve(APP_ROOT, "max-build"),
+  ];
+  for (const c of candidates) {
+    if (existsSync(join(c, "index.html"))) return c;
+  }
+  return resolve(APP_ROOT, "OpenHands-main", "build");
+})();
+/** React Router builds may leave index.html in build/client and hashed assets in sibling build/assets. */
+const MAX_BUILD_ASSET_DIR = MAX_BUILD_DIR.endsWith(`${sep}client`)
+  ? dirname(MAX_BUILD_DIR)
+  : MAX_BUILD_DIR;
+
+// Keep the Studio-hosted Max proxy aligned with scripts/dev.mjs, which allows
+// these services to move when their preferred local ports are occupied.
+const MAX_BACKEND_PORT = Number(process.env.SPYRO_MAX_BACKEND_PORT) || 18000;
+const MAX_AUTOMATION_PORT = Number(process.env.SPYRO_MAX_AUTOMATION_PORT) || 18001;
+
+/** Paths to check for the persisted session API key. */
+const MAX_SESSION_API_KEY_PATHS = [
+  join(homedir(), ".claude-free", "max-session-api-key.txt"), // Desktop app (max-stack.js)
+  join(homedir(), ".openhands", "agent-canvas", "api-key.txt"), // Dev mode (dev-static.mjs)
+];
+
+/**
+ * Reads the persisted session API key from the first available location.
+ * Desktop app uses ~/.claude-free/max-session-api-key.txt
+ * Dev mode uses ~/.openhands/agent-canvas/api-key.txt
+ * Returns null if neither file exists or can't be read.
+ */
+async function quickBuiltInReply(text: string): Promise<string | null> {
+  const t = (text || "").trim();
+  const lower = t.toLowerCase();
+
+  if (/^(test agent flow|demo agent flow|test spyro agent)$/i.test(lower)) {
+    const { createAgent } = await import("./agents-store.js");
+    const a = createAgent({ name: "Maya Demo", purpose: "Demo sales assistant that replies to leads and sends reports.", personality: "Warm, confident, helpful. Asks smart questions and gives clear next steps.", prompt: "You are Maya, a sales assistant. Qualify leads, be friendly, and when asked send a PDF report.", channel: "whatsapp", status: "active" });
+    return `Test flow ready ✅\n\n1. Agent created: ${a.name} (${a.purpose})\n2. Open Automations → Settings → Agent Studio\n3. Click “Connect & show QR” (WhatsApp test)\n4. Scan QR and send: “Hi, what can you do?”\n5. Then send: “send me a PDF report”\n\nThis verifies: create agent → QR test → WhatsApp reply → file delivery.`; 
+  }
+
+  if (/^(show|open)\s+(whatsapp\s+)?qr(\s+code)?$/i.test(lower) || lower === "connect whatsapp for agent test") {
+    try {
+      const { startWhatsApp } = await import("./channels/whatsapp.js");
+      const st = await startWhatsApp();
+      return `WhatsApp ${st.status === 'connected' ? 'is connected' : 'QR is ready/starting'} ✅\n\nOpen Automations → Settings → Agent Studio (or Channels) to scan the QR.\nStatus: ${st.status}${(st as any).phone ? ` (${(st as any).phone})` : ''}`;
+    } catch (e:any) {
+      return `Could not start WhatsApp QR: ${e?.message || e}`;
+    }
+  }
+
+  const agentMatch = t.match(/^(create|build|make)\s+(an?\s+)?agent\s*(for|that|who|to|called|named)?\s*(.*)$/i);
+  if (agentMatch) {
+    const rest = (agentMatch[4] || "").trim();
+    if (!rest) return "Sure — I can create an agent for you.\n\nTell me in one message:\n• Name (optional)\n• What it should do\n• Personality/tone (friendly, professional, sales, coach, etc.)\n\nExample: \"Create an agent called Maya for real estate leads. Friendly, fast, asks budget/location, and sends reports as PDF.\"";
+    const { createAgent } = await import("./agents-store.js");
+    // naive extraction
+    const nameMatch = t.match(/\b(?:called|named)\s+([A-Za-z0-9 _-]{2,30})\b/i);
+    const name = (nameMatch?.[1] || rest.split(/[.!\n]/)[0]).slice(0, 40).trim() || "New Agent";
+    const personalityMatch = t.match(/\b(personality|tone|style)\s*[:\-]\s*([^\n.]+)/i);
+    const personality = (personalityMatch?.[2] || "Human, warm, clear, helpful. Adapts to the user.").trim();
+    const a = createAgent({ name, purpose: rest, personality, prompt: rest, channel: "whatsapp", status: "active" });
+    return `Agent created ✅\n\nName: ${a.name}\nPurpose: ${a.purpose}\nPersonality: ${a.personality}\nChannel: WhatsApp (test)\n\nTest it now:\n1. Open Spyro → Automations → Settings (Agents section)\n2. Click “Connect WhatsApp & show QR” and scan it\n3. Send a WhatsApp message (text/voice/image) — this agent will reply\n\nTip: ask “send me a PDF report” to test file delivery.`;
+  }
+  // Telegram setup
+  const wantsTelegram = /\b(telegram|tg)\b/.test(lower);
+  const wantsConnect = /\b(connect|setup|set up|link|how do i|how to|help me)\b/.test(lower);
+  if (wantsTelegram && wantsConnect) {
+    return `I can help you connect Telegram 👍\n\n1. Open Telegram and message @BotFather\n2. Send /newbot and follow the steps (name + username)\n3. BotFather will give you a bot token\n4. Copy that token and send it here (paste it in this chat)\n\nWhen you send the token, I’ll connect it and tell you what to try next.`;
+  }
+  const token = t.match(/\b(\d{8,}:[A-Za-z0-9_-]{20,})\b/)?.[1];
+  if (token) {
+    try {
+      saveTelegramConfig({ enabled: true, botToken: token });
+      startTelegramPolling();
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      saveTelegramConfig({ pairCode: code, pairExpiresAt: Date.now() + 10 * 60 * 1000, enabled: true });
+      return `Success ✅ Telegram bot token connected.\n\nNow do this:\n1. Open your bot in Telegram\n2. Send this pairing code: ${code} (expires in 10 minutes)\n\nAfter you send the code, try this prompt in Telegram:\n“build a finance tracker and send me a preview link”`;
+    } catch (e:any) {
+      return `I got the token, but connecting failed: ${e?.message || e}. Please try again.`;
+    }
+  }
+  if (wantsTelegram && /\b(disconnect|remove|unlink)\b/.test(lower)) {
+    saveTelegramConfig({ allowedChatId: "", ownerName: "", pairCode: "", pairExpiresAt: 0, enabled: false, botToken: "" } as any);
+    return `Telegram disconnected. If you want to reconnect, just tell me “help me connect to telegram”.`;
+  }
+  return null;
+}
+
+function readMaxSessionApiKey(): string | null {
+  for (const p of MAX_SESSION_API_KEY_PATHS) {
+    try {
+      const key = readFileSync(p, "utf8").trim();
+      if (key) return key;
+    } catch {
+      // Try next path
+    }
+  }
+  return null;
+}
+
+/** Keys that Max frontends may carry: the dev Canvas key and desktop Max key. */
+function readMaxSessionApiKeys(): string[] {
+  return [...new Set(MAX_SESSION_API_KEY_PATHS.flatMap((path) => {
+    try {
+      const key = readFileSync(path, "utf8").trim();
+      return key ? [key] : [];
+    } catch {
+      return [];
+    }
+  }))];
+}
+
+/**
+ * Injects `window.__AGENT_CANVAS_SESSION_API_KEY__` into the Spyro Max index.html
+ * so the frontend can authenticate with the automation backend on port 18001.
+ * Mirrors the injection performed by scripts/static-server.mjs (makeConfigInjectionScript).
+ */
+function injectSessionApiKeyIntoHtml(html: string): string {
+  const key = readMaxSessionApiKey();
+  if (!key) return html;
+  const script = `<script>(function(){window.__AGENT_CANVAS_SESSION_API_KEY__="${key}";try{var _k='openhands-agent-server-config',_c=JSON.parse(localStorage.getItem(_k)||'{}');if(_c.sessionApiKey!=="${key}"){_c.sessionApiKey="${key}";localStorage.setItem(_k,JSON.stringify(_c));}}catch(e){}})();</script>`;
+  return html.includes("</head>")
+    ? html.replace("</head>", `${script}\n</head>`)
+    : html.includes("</body>")
+      ? html.replace("</body>", `${script}\n</body>`)
+      : script + html;
+}
 
 type ClientMsg =
   | { type: "user_message"; text: string; images?: { media_type: string; data: string }[]; documents?: { name: string; data: string; kind: "pdf" | "docx" | "text" | "video" }[]; clientId?: string; mode?: "assistant" | "build"; workspace?: "ask" | "build" | "ide"; newWorkspaceSession?: boolean }
@@ -111,7 +276,7 @@ type ClientMsg =
   | { type: "set_auto_approve"; value: boolean }
   | { type: "set_permissions"; permissions: PermissionRules }
   | { type: "get_state" }
-  | { type: "new_session"; workspace?: "ask" | "build" | "ide" }
+  | { type: "new_session"; workspace?: "ask" | "build" | "ide"; preserveCwd?: boolean }
   | { type: "swap_surface"; surface: "ask" | "build" | "ide" }
   | { type: "list_sessions" }
   | { type: "load_session"; id: string }
@@ -122,6 +287,12 @@ type ClientMsg =
   | { type: "shell_start"; command: string; cwd: string; terminalId: string; sudoPassword?: string }
   | { type: "shell_read"; id: string; offset: number; terminalId: string }
   | { type: "shell_kill"; id: string; signal?: "SIGINT" | "SIGKILL" | "SIGTERM" }
+  | { type: "shell_input"; id: string; input: string }
+  | { type: "pty_start"; id: string; cwd?: string; cols?: number; rows?: number }
+  | { type: "pty_input"; id: string; input: string }
+  | { type: "pty_resize"; id: string; cols: number; rows: number }
+  | { type: "pty_kill"; id: string }
+  | { type: "pty_list" }
   | { type: "get_commands" }
   | { type: "plugin_list" }
   | { type: "plugin_add_marketplace"; repo: string }
@@ -158,10 +329,14 @@ type ClientMsg =
 
 interface PendingApproval {
   resolve: (v: { approved: boolean; sudoPassword?: string }) => void;
+  request: any;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 interface PendingAsk {
   resolve: (v: UserQuestionAnswer[]) => void;
+  questions: unknown[];
+  timer: ReturnType<typeof setTimeout>;
 }
 
 const MIME: Record<string, string> = {
@@ -179,6 +354,10 @@ const MIME: Record<string, string> = {
   ".webp": "image/webp",
   ".avif": "image/avif",
   ".bmp": "image/bmp",
+  ".glb": "model/gltf-binary",
+  ".gltf": "model/gltf+json",
+  ".obj": "text/plain",
+  ".stl": "model/stl",
   ".mp4": "video/mp4",
   ".webm": "video/webm",
   ".mp3": "audio/mpeg",
@@ -189,7 +368,17 @@ const MIME: Record<string, string> = {
   ".pdf": "application/pdf",
   ".zip": "application/zip",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".xls": "application/vnd.ms-excel",
+  ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+  ".csv": "text/csv",
+  ".tsv": "text/tab-separated-values",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".doc": "application/msword",
+  ".odt": "application/vnd.oasis.opendocument.text",
+  ".rtf": "application/rtf",
   ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".ppt": "application/vnd.ms-powerpoint",
+  ".odp": "application/vnd.oasis.opendocument.presentation",
   ".wasm": "application/wasm",
 };
 
@@ -207,6 +396,30 @@ async function readBody(req: any, cap = 8 << 20): Promise<any> {
     return JSON.parse(Buffer.concat(parts).toString("utf8"));
   } catch {
     throw new Error("Body must be JSON");
+  }
+}
+
+function runPublishCommand(cwd: string, command: string, args: string[], timeout = 20_000): Promise<{ code: number; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    execFile(command, args, { cwd, timeout, maxBuffer: 24 << 20, windowsHide: true }, (error: any, stdout, stderr) => {
+      resolve({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout: redactSecrets(String(stdout || "")), stderr: redactSecrets(String(stderr || "")) });
+    });
+  });
+}
+
+function safeRemoteUrl(value: string): string {
+  const raw = value.trim();
+  const scp = /^git@github\.com:([^\s]+)$/i.exec(raw);
+  if (scp) return `https://github.com/${scp[1].replace(/\.git$/i, "")}`;
+  try {
+    const url = new URL(raw);
+    url.username = "";
+    url.password = "";
+    url.search = "";
+    url.hash = "";
+    return url.toString().replace(/\.git\/$/i, "").replace(/\/$/, "");
+  } catch {
+    return raw.replace(/(https?:\/\/)[^/@\s]+:[^/@\s]+@/i, "$1[credentials]@");
   }
 }
 
@@ -378,20 +591,30 @@ async function listProjects(root: string) {
       }
       // A project cover image, if one has been generated for it.
       let cover = "";
-      for (const ext of [".jpg", ".png", ".jpeg", ".webp"]) {
-        const c = join(dir, "assets" + ext);
-        if (existsSync(c)) {
-          cover = c;
-          break;
+      const coverNames = ["cover", "preview", "screenshot", "thumbnail", "hero", "banner"];
+      for (const name of coverNames) {
+        for (const ext of [".png", ".jpg", ".jpeg", ".webp"]) {
+          const c = join(dir, `${name}${ext}`);
+          if (existsSync(c)) { cover = c; break; }
         }
+        if (cover) break;
       }
       if (!cover) {
         for (const ext of [".jpg", ".png", ".jpeg", ".webp"]) {
-          const c = join(dir, `cover${ext}`);
-          if (existsSync(c)) {
-            cover = c;
-            break;
+          const c = join(dir, "assets" + ext);
+          if (existsSync(c)) { cover = c; break; }
+        }
+      }
+      if (!cover) {
+        for (const sub of ["public", "assets", "images"]) {
+          for (const name of ["preview", "screenshot", "cover", "thumbnail", "og-image"]) {
+            for (const ext of [".png", ".jpg", ".jpeg", ".webp"]) {
+              const c = join(dir, sub, `${name}${ext}`);
+              if (existsSync(c)) { cover = c; break; }
+            }
+            if (cover) break;
           }
+          if (cover) break;
         }
       }
       let origin: "ide" | "chat" | "unknown" = "unknown";
@@ -407,6 +630,7 @@ async function listProjects(root: string) {
         mtime,
         cover,
         origin,
+        owner: "spyro-main",
       });
       // Don't descend into a project — its subfolders aren't separate projects.
       return;
@@ -433,6 +657,34 @@ async function listProjects(root: string) {
   return { root, projects: projects.slice(0, 60) };
 }
 
+/**
+ * Projects for the home launchpad. A deep workspace such as a build folder has
+ * no projects of its own, so also include the user's default projects folder.
+ * The merged list is deduped by absolute path and sorted by recency.
+ */
+async function listProjectsForHome(root: string) {
+  const roots = [root];
+  try {
+    if (resolve(root) !== resolve(DEFAULT_WORKSPACE) && existsSync(DEFAULT_WORKSPACE)) {
+      roots.push(DEFAULT_WORKSPACE);
+    }
+  } catch {
+    /* default workspace unavailable */
+  }
+  const seen = new Set<string>();
+  const merged: any[] = [];
+  for (const scanRoot of roots) {
+    const found = await listProjects(scanRoot);
+    for (const project of found.projects) {
+      if (seen.has(project.path)) continue;
+      seen.add(project.path);
+      merged.push(project);
+    }
+  }
+  merged.sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
+  return { root, projects: merged.slice(0, 60) };
+}
+
 async function main() {
   let config = loadConfig();
   // Project tools and shell-launched servers need to know every port used by
@@ -457,6 +709,22 @@ async function main() {
 
   // --- Capability managers shared by the agent and subagents ---
   const shells = new ShellManager();
+  const ptys = new PtyManager();
+  const listShells = () => {
+    const base = shells.list().map((h) => ({
+      id: h.id, command: h.command, cwd: h.cwd, done: h.done, exitCode: h.exitCode,
+      timedOut: h.timedOut, startedAt: h.startedAt, lastOutputAt: h.lastOutputAt, finishedAt: h.finishedAt, tail: (h.output || "").slice(-400),
+    }));
+    const pty = ptys.list().map((s) => ({
+      id: `pty:${s.id}`, command: `[pty] ${s.id}`, cwd: s.cwd, done: s.done, exitCode: s.exitCode,
+      timedOut: false, startedAt: s.createdAt, lastOutputAt: s.lastOutputAt, finishedAt: s.done ? s.lastOutputAt : undefined,
+      tail: (ptys.get(s.id)?.output || "").slice(-400), kind: "pty" as const,
+    }));
+    return [...pty, ...base];
+  };
+  // Managed project processes and public tunnels belong to this Spyro server
+  // instance. Do not leave detached children behind on shutdown or dev reload.
+  process.once("exit", () => shells.killAll());
   const tasks = new TaskStore();
   const skills = new SkillLoader();
   const mcp = new McpManager();
@@ -465,6 +733,7 @@ async function main() {
   const sessions = new SessionStore();
   let readSessionContext: () => SessionExportData | undefined = () => undefined;
   const permissions = new PermissionEngine(config.permissions || emptyRules());
+  let userPermissionRules: PermissionRules = readConfigFile().permissions || loadGlobalSettings().permissions || config.permissions || emptyRules();
   const hooks = new HookRunner(config.cwd);
   const commands = new CommandLoader();
   const agents = new AgentLoader();
@@ -473,6 +742,15 @@ async function main() {
   const snapshots = new FileSnapshotStore();
   const outputStyles = new OutputStyleLoader();
   let outputStyleName = "";
+  const configuredWorkspaceCwd = resolve(config.cwd);
+  const generatedBuildRoot = `${sep}.spyro-builds${sep}`;
+  const generatedBuildIndex = configuredWorkspaceCwd.lastIndexOf(generatedBuildRoot);
+  const workspaceBaseCwd = generatedBuildIndex >= 0
+    ? configuredWorkspaceCwd.slice(0, generatedBuildIndex) || sep
+    : config.cwd;
+  const restoredSession = sessions.restoreLast();
+  if (restoredSession) config.cwd = restoredSession.session.cwd || workspaceBaseCwd;
+  else config.cwd = workspaceBaseCwd;
 
   const notify = (opts: { title: string; body?: string; level?: string }) => {
     broadcast({ type: "notification", ...opts });
@@ -480,7 +758,7 @@ async function main() {
   };
 
   let provider: Provider = createProvider(config.model, config.reasoningEffort);
-  const agent = new Agent(provider, registry, {
+  const agentOptions: ConstructorParameters<typeof Agent>[2] = {
     cwd: config.cwd,
     autoApprove: config.autoApprove,
     providerForModel: (override) => {
@@ -492,12 +770,15 @@ async function main() {
         : config.model.provider) as ModelConfig["provider"];
       const modelId = possibleProvider && providerId === possibleProvider ? value.slice(split + 1).trim() : value;
       if (!modelId) throw new Error("Use model or provider:model format.");
+      const resolvedBaseUrl = (config as any).apiBaseUrls?.[providerId]
+        || (providerId === config.model.provider ? config.model.baseUrl : undefined)
+        || DEFAULT_BASE_URLS[providerId];
       const modelConfig: ModelConfig = {
         ...config.model,
         provider: providerId,
         model: modelId,
         apiKey: config.apiKeys[providerId] || (providerId === config.model.provider ? config.model.apiKey : undefined),
-        baseUrl: providerId === config.model.provider ? config.model.baseUrl : DEFAULT_BASE_URLS[providerId],
+        baseUrl: resolvedBaseUrl,
       };
       return createProvider(modelConfig, config.reasoningEffort);
     },
@@ -507,6 +788,14 @@ async function main() {
     // Extra folders the user granted, for working across projects.
     extraDirs: config.extraDirs || [],
     shells,
+    pty: {
+      start: (id: string, cwd: string, cols?: number, rows?: number) => ptys.start(id, cwd, cols, rows).then((r) => ({ id: r.session.id, cwd: r.session.cwd, created: r.created })),
+      write: (id: string, data: string) => ptys.write(id, data),
+      read: (id: string, sinceOffset?: number) => ptys.read(id, sinceOffset),
+      resize: (id: string, cols: number, rows: number) => ptys.resize(id, cols, rows),
+      kill: (id: string) => ptys.kill(id),
+      list: () => ptys.list(),
+    },
     tasks,
     skills,
     mcp,
@@ -525,7 +814,53 @@ async function main() {
       const s = outputStyles.get(outputStyleName);
       return s ? `# Output style: ${s.name}\n${s.body}` : "";
     },
-  });
+    getAgentRole: () => {
+      try { const { getAgentRolePrompt } = require("./agent-roles.js"); return getAgentRolePrompt((config as any).agentRoleId); } catch { return ""; }
+    },
+    getWebAssetRules: () => {
+      try { if (!(config as any).webAssetRulesEnabled) return ""; const { WEB_ASSET_RULES } = require("./web-asset-rules.js"); return WEB_ASSET_RULES; } catch { return ""; }
+    },
+  };
+  const agent = new Agent(provider, registry, agentOptions);
+  // A fresh process must adopt the saved permission mode before any tool runs.
+  // Passing autoApprove alone left the selector on "Ask before changes" and
+  // stalled work waiting for approvals on an unattended screen.
+  agent.setPermissionMode(config.permissionMode || "bypass");
+
+  // Max can opt into the Studio agent loop while its remaining API families
+  // continue to use the Python Agent Server as a compatibility fallback.
+  const maxBashEventStore = new MaxBashEventStore();
+  const maxNodeRuntime = new MaxConversationRuntime(
+    new MaxConversationStore(),
+    (record) => {
+      const conversationProvider = record.llm
+        ? agentOptions.providerForModel?.(`${record.llm.provider}:${record.llm.model}`) || provider
+        : provider;
+      const conversationAgent = new Agent(conversationProvider, registry, {
+        ...agentOptions,
+        cwd: record.cwd,
+        // Each Max conversation owns its own history; Studio's active session
+        // context belongs to the main Studio conversation.
+        getSessionContext: () => undefined,
+      });
+      // Agent Canvas reports AlwaysConfirm for Node Max conversations. Do not
+      // inherit Studio's global bypass/accept-edits choice here: that would
+      // silently skip the confirmation endpoint Max exposes to the user.
+      conversationAgent.setPermissionMode("default");
+      // Max is the builder; start in build mode so tool access is not restricted to chat.
+      (conversationAgent as any).setMode?.("build");
+      return conversationAgent;
+    },
+    // Conversation URLs must point back to this Studio server (Node Max runtime).
+    `http://127.0.0.1:${config.port}`,
+    () => provider.model,
+    () => config.model.provider,
+    maxBashEventStore,
+  );
+
+  let surface: Exclude<SessionWorkspace, "legacy"> = restoredSession?.workspace || "ask";
+  let currentSession = restoredSession?.session || sessions.create(workspaceBaseCwd, "ask");
+  if (restoredSession) agent.importState(currentSession);
 
   // Load project context (AGENTS.md) on startup
   await agent.setCwd(config.cwd);
@@ -612,16 +947,21 @@ async function main() {
   }
 
   function broadcastShells(): void {
-    broadcast({ type: "shells", shells: shells.list().map((h) => ({
-      id: h.id,
-      command: h.command,
-      cwd: h.cwd,
-      done: h.done,
-      exitCode: h.exitCode,
-      startedAt: h.startedAt,
-      finishedAt: h.finishedAt,
-      tail: (h.output || "").slice(-400),
-    })) });
+    broadcast({ type: "shells", shells: listShells() });
+  }
+
+  const shellFeedTimers = new Map<string, ReturnType<typeof setInterval>>();
+
+  function startShellFeed(key: string): void {
+    if (shellFeedTimers.has(key)) return;
+    const timer = setInterval(() => {
+      broadcastShells();
+      if (!shells.list().some((shell) => !shell.done)) {
+        clearInterval(timer);
+        shellFeedTimers.delete(key);
+      }
+    }, 300);
+    shellFeedTimers.set(key, timer);
   }
 
   function broadcastCommands(): void {
@@ -690,6 +1030,46 @@ async function main() {
    * others use 127.0.0.1. Trying just one reports a perfectly healthy app as
    * "down", so try the IPv4 and IPv6 loopbacks in turn.
    */
+  async function proxyRequest(port: number, targetPath: string): Promise<void> {
+    const proxyReq = http.request(
+      {
+        hostname: "127.0.0.1",
+        port,
+        path: targetPath,
+        method: "GET",
+        headers: { host: `127.0.0.1:${port}` },
+      },
+      (proxyRes: any) => {
+        proxyRes.resume();
+      },
+    );
+    proxyReq.on("error", () => {});
+    proxyReq.end();
+  }
+
+  async function proxyHttpRequest(req: any, res: any, port: number, targetPath: string): Promise<void> {
+    const proxyReq = http.request(
+      {
+        hostname: "127.0.0.1",
+        port,
+        path: targetPath,
+        method: req.method,
+        headers: { ...req.headers, host: `127.0.0.1:${port}` },
+      },
+      (proxyRes: any) => {
+        res.writeHead(proxyRes.statusCode, proxyRes.headers);
+        proxyRes.pipe(res);
+      },
+    );
+    proxyReq.on("error", () => {
+      if (!res.headersSent) {
+        res.writeHead(502, { "Content-Type": "text/plain" });
+        res.end("Spyro Max backend unavailable.");
+      }
+    });
+    req.pipe(proxyReq);
+  }
+
   async function probeLocal(target: URL): Promise<boolean> {
     const port = Number(target.port) || (target.protocol === "https:" ? 443 : 80);
     const path = target.pathname || "/";
@@ -753,13 +1133,34 @@ async function main() {
     clientId?: string,
     mode: "assistant" | "build" = "assistant",
     uploadedDocuments?: { name: string; data: string; kind: "pdf" | "docx" | "text" | "video" }[],
+    integration?: { onText: (delta: string) => void; onError: (message: string) => void },
   ): Promise<void> {
     if (running) {
       broadcast({ type: "error", message: "Agent is already running." });
       return;
     }
+    memory.setCurrentSession(currentSession.id);
+    memory.setProject(config.cwd);
+    sessions.activate(currentSession);
     running = true;
     controller = new AbortController();
+    // Visual discussion prompts get a small reference strip even when the
+    // model forgets to call search_web_and_images. This runs alongside the
+    // model, so it never delays the reply, and the discovered images are
+    // handed to the model as conversation context below.
+    const autoQuery = !integration && mode === "assistant" && !images?.length && !uploadedDocuments?.length
+      ? autoImageQuery(userText)
+      : "";
+    let autoImages: WebImageResult[] = [];
+    if (autoQuery) {
+      const { images: found } = await findWebImages(autoQuery);
+      autoImages = found;
+      if (found.length) {
+        const autoId = `auto_images_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        broadcast({ type: "web_images", id: autoId, query: autoQuery, images: found });
+        broadcast({ type: "web_suggestions", id: autoId, query: autoQuery, suggestions: suggestFollowUps(autoQuery, found) });
+      }
+    }
     const traceStarted = Date.now();
     const traceStartedAt = new Date(traceStarted).toISOString();
     const traceId = `${traceStarted.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -793,6 +1194,21 @@ async function main() {
     };
     const toolStartedAt = new Map<string, number>();
     const completedToolIds = new Set<string>();
+    const diagramArtifacts: Array<{ path: string; name: string }> = [];
+    let assistantText = "";
+    const sessionSaveInterval = setInterval(() => {
+      try {
+        const state = agent.exportState();
+        currentSession.messages = state.messages;
+        currentSession.summary = state.summary;
+        currentSession.todos = state.todos;
+        currentSession.cwd = config.cwd;
+        currentSession.workspace = surface;
+        sessions.save(currentSession, true);
+      } catch {
+        // A missed autosave must not interrupt the active build.
+      }
+    }, 1000);
     broadcast({ type: "run_start" });
     broadcastSessions();
     let promptText = userText;
@@ -852,12 +1268,49 @@ async function main() {
     }
     const content: ContentPart[] = [];
     if (images?.length) {
-      for (const img of images) content.push({ type: "image", media_type: img.media_type, data: img.data });
-      content.push({ type: "text", text: promptText });
+      const stagedImages: string[] = [];
+      const imageDir = join(config.cwd, ".spyro", "video-inputs");
+      for (const [index, img] of images.entries()) {
+        content.push({ type: "image", media_type: img.media_type, data: img.data });
+        try {
+          const mediaType = String(img.media_type || "image/jpeg").toLowerCase().split(";")[0];
+          const imageExt: Record<string, string> = {
+            "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
+            "image/gif": ".gif", "image/avif": ".avif", "image/bmp": ".bmp",
+          };
+          const ext = imageExt[mediaType];
+          const bytes = Buffer.from(img.data, "base64");
+          if (!ext || bytes.length === 0 || bytes.length > 25 * 1024 * 1024) {
+            throw new Error("unsupported image type or image exceeds 25 MB");
+          }
+          mkdirSync(imageDir, { recursive: true });
+          const imagePath = join(imageDir, `${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}${ext}`);
+          writeFileSync(imagePath, bytes, { flag: "wx", mode: 0o600 });
+          stagedImages.push(imagePath);
+        } catch (err: any) {
+          promptText += `\n\n[Attached image ${index + 1} could not be staged for editing: ${err?.message || "unsupported image"}]`;
+        }
+      }
+      if (stagedImages.length) {
+        const wantsVideoEdit = /\b(video|slideshow|clip|reel|edit|animate|openchatcut|montage)\b/i.test(userText);
+        const purpose = wantsVideoEdit ? "Attached photos for editing" : "Attached image(s)";
+        const note = wantsVideoEdit
+          ? "If the user asks for a video from these photos, import these exact files into the OpenChatCut project with import_assets before editing. Export the finished video and give the user its playable download link in this chat."
+          : "The user attached these image(s). Treat them as primary evidence: analyze what is visible and answer the user's request based on the image(s).";
+        promptText += `\n\n## ${purpose}\n${stagedImages.map((path) => `- ${path}`).join("\n")}\n${note}`;
+      }
+      content.push({ type: "text", text: promptText || "Please analyze the attached image(s) and help with my request." });
     } else {
+      if (autoImages.length) {
+        const imageContext = [
+          "## Reference images for this discussion",
+          ...autoImages.map((image) => `- ${image.title}: ${image.sourceUrl}`),
+        ].join("\n");
+        promptText += `\n\n${imageContext}`;
+      }
       content.push({ type: "text", text: promptText });
     }
-    const userInput: string | ContentPart[] = images?.length || uploadedDocuments?.length ? content : userText;
+    const userInput: string | ContentPart[] = images?.length || uploadedDocuments?.length ? content : (autoImages.length ? promptText : userText);
     // Snapshot usage before the run so we can attribute it to this turn.
     const usageBefore = { ...sessionUsage };
     let nvidiaFallbackUsed = false;
@@ -880,6 +1333,8 @@ async function main() {
         {
           onText: (delta) => {
             if (trace.firstTextMs === null) trace.firstTextMs = Date.now() - traceStarted;
+            integration?.onText(delta);
+            assistantText += delta;
             broadcast({ type: "assistant_text", text: delta });
           },
           onModelRequest: ({ contextChars, toolSchemaChars }) => {
@@ -894,9 +1349,25 @@ async function main() {
               trace.toolCounts[call.name] = (trace.toolCounts[call.name] || 0) + 1;
             }
             broadcast({ type: "tool_start", id: call.id, name: call.name, args: call.arguments });
+            if (call.name === "bash") {
+              broadcastShells();
+              startShellFeed(call.id);
+            }
           },
           onToolEnd: (call, result) => {
+            const shellFeedTimer = shellFeedTimers.get(call.id);
+            if (shellFeedTimer && !shells.list().some((shell) => !shell.done)) {
+              clearInterval(shellFeedTimer);
+              shellFeedTimers.delete(call.id);
+            }
             broadcast({ type: "tool_end", id: call.id, name: call.name, result });
+            if (mode !== "build" && call.name === "make_brag_video" && !/^Cancelled\.?$/i.test(String(result).trim()) && !/^Brag plan created[\s\S]*but video render failed/i.test(String(result))) {
+              broadcast({ type: "web_suggestions", id: `suggest_${call.id}`, query: "brag video", suggestions: [
+                "Make another brag video with a different tone",
+                "Create a shorter 10-second version for social media",
+                "Use the share copy to draft a launch post",
+              ] });
+            }
             if (call.name === "bash") {
               const command = String(call.arguments.command || "");
               // A directory listing is not a request to attach every existing
@@ -912,6 +1383,41 @@ async function main() {
             } else if (call.name.startsWith("mcp__openchatcut__")) {
               for (const artifact of artifactsMentionedByShell(result, config.cwd, [APP_ROOT], false)) {
                 broadcast({ type: "artifact", ...artifact });
+              }
+              // OpenChatCut returns exports as /media/uploads/<file> URLs. Copy
+              // completed renders into Spyro's workspace so they appear as a
+              // playable attachment in this same chat turn.
+              const exportedMedia = [...result.matchAll(/\/media\/uploads\/([A-Za-z0-9._-]+\.(?:mp4|webm))\b/gi)];
+              const exportName = exportedMedia.at(-1)?.[1];
+              const editorUrl = mcp.servers().find((server) => server.name === "openchatcut")?.url;
+              if (exportName && editorUrl) {
+                void (async () => {
+                  try {
+                    const source = new URL(`/media/uploads/${exportName}`, editorUrl);
+                    if (source.origin !== new URL(editorUrl).origin) return;
+                    const response = await fetch(source, { signal: AbortSignal.timeout(30_000) });
+                    if (!response.ok) return;
+                    const declaredSize = Number(response.headers.get("content-length") || 0);
+                    if (declaredSize > 512 * 1024 * 1024) return;
+                    const bytes = Buffer.from(await response.arrayBuffer());
+                    if (bytes.length === 0 || bytes.length > 512 * 1024 * 1024) return;
+                    const outputDir = join(config.cwd, ".spyro", "video-exports");
+                    mkdirSync(outputDir, { recursive: true });
+                    const outputPath = join(outputDir, `${Date.now()}-${basename(exportName)}`);
+                    writeFileSync(outputPath, bytes, { flag: "wx", mode: 0o600 });
+                    for (const artifact of artifactsMentionedByShell(outputPath, config.cwd, [APP_ROOT], false)) {
+                      broadcast({ type: "artifact", ...artifact });
+                    }
+                  } catch (error) {
+                    console.warn("[openchatcut] Could not attach rendered video to Spyro chat:", error);
+                  }
+                })();
+              }
+            } else if ((call.name === "write_file" || call.name === "edit_file") && /\.(html?|svg)$/i.test(String(call.arguments?.path || ""))) {
+              const p = String(call.arguments?.path || "");
+              for (const artifact of artifactsMentionedByShell(p, config.cwd, [APP_ROOT], false)) {
+                broadcast({ type: "artifact", ...artifact });
+                if (!diagramArtifacts.some((d) => d.path === artifact.path)) diagramArtifacts.push({ path: artifact.path, name: artifact.name });
               }
             }
             if (!completedToolIds.has(call.id)) {
@@ -960,6 +1466,7 @@ async function main() {
           },
           onError: (message) => {
             trace.errorCount += 1;
+            integration?.onError(message);
             broadcast({ type: "error", message });
           },
           onProviderFallback: (error) => {
@@ -1001,14 +1508,22 @@ async function main() {
           approve: (req) =>
             new Promise<{ approved: boolean; sudoPassword?: string }>((resolvePromise) => {
               const id = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
-              approvals.set(id, { resolve: resolvePromise });
+              const timer = setTimeout(() => {
+                approvals.delete(id);
+                resolvePromise({ approved: false });
+              }, 120_000);
+              approvals.set(id, { resolve: resolvePromise, request: req, timer });
               broadcast({ type: "approval_request", id, ...req });
               broadcastSessions();
             }),
           ask: (req) =>
             new Promise<UserQuestionAnswer[]>((resolvePromise) => {
               const id = `ask_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-              asks.set(id, { resolve: resolvePromise });
+              const timer = setTimeout(() => {
+                asks.delete(id);
+                resolvePromise([]);
+              }, 120_000);
+              asks.set(id, { resolve: resolvePromise, questions: req.questions, timer });
               broadcast({ type: "ask_request", id, questions: req.questions });
               broadcastSessions();
             }),
@@ -1021,8 +1536,10 @@ async function main() {
       trace.errorCount += 1;
       broadcast({ type: "error", message: err?.message || String(err) });
     } finally {
+      clearInterval(sessionSaveInterval);
       trace.durationMs = Date.now() - traceStarted;
-      if (controller?.signal.aborted) trace.outcome = "cancelled";
+      const runCancelled = Boolean(controller?.signal.aborted);
+      if (runCancelled) trace.outcome = "cancelled";
       else if (trace.errorCount) trace.outcome = "error";
       await appendRunTrace(trace);
       running = false;
@@ -1033,10 +1550,42 @@ async function main() {
         currentSession.todos = agent.exportState().todos;
         currentSession.cwd = config.cwd;
         currentSession.workspace = surface;
-        sessions.save(currentSession);
+        sessions.save(currentSession, true);
+        if (!runCancelled && trace.errorCount === 0) memory.captureSession(currentSession);
         broadcastSessions();
       } catch {}
       broadcastShells();
+      if (!runCancelled && trace.errorCount === 0 && mode === "build" && Object.keys(trace.toolCounts).length > 0) {
+        const hasBrag = Boolean(trace.toolCounts["make_brag_video"]);
+        broadcast({ type: "web_suggestions", id: `suggest_build_${traceId}`, query: "next steps", suggestions: hasBrag ? [
+          "Make another brag video with a different tone",
+          "Preview the project",
+          "Polish the UI and fix rough edges",
+        ] : [
+          "Make a brag launch video for this project",
+          "Preview what was built",
+          "Polish the UI and fix rough edges",
+        ] });
+      }
+      // If a diagram HTML/SVG was created but the model forgot the preview link, append it.
+      if (!runCancelled && diagramArtifacts.length > 0 && !/\/preview\//i.test(assistantText)) {
+        const lines = diagramArtifacts.slice(-2).map((d) => {
+          const abs = d.path.startsWith("/") ? d.path : resolve(config.cwd, d.path);
+          const rel = abs.startsWith("/") ? abs.slice(1) : abs;
+          return `[${d.name}](/preview/${rel.split("/").map(encodeURIComponent).join("/")})`;
+        });
+        const extra = `\n\n${lines.join("\n")}\n`;
+        assistantText += extra;
+        broadcast({ type: "assistant_text", text: extra });
+        try {
+          const st = agent.exportState();
+          const msgs = st.messages as any[];
+          for (let i = msgs.length - 1; i >= 0; i--) {
+            if (msgs[i]?.role === "assistant" && typeof msgs[i].content === "string") { msgs[i].content += extra; break; }
+          }
+          currentSession.messages = msgs as any;
+        } catch {}
+      }
       // Attribute this turn's tokens/cost to the message that produced them.
       broadcast({
         type: "run_end",
@@ -1054,7 +1603,20 @@ async function main() {
   const builtinSkillsDir = resolve(APP_ROOT, "server/skills");
 
   // --- Load skills + MCP servers for the active workspace ---
+  // MCP reloads replace the manager's complete client set. Serialize reloads
+  // so startup, workspace changes, and background connector setup cannot clear
+  // connections while another reload is still connecting them.
+  let workspaceToolsReloadQueue: Promise<void> = Promise.resolve();
   async function reloadWorkspaceTools(cwd: string): Promise<void> {
+    const reload = workspaceToolsReloadQueue.then(
+      () => reloadWorkspaceToolsNow(cwd),
+      () => reloadWorkspaceToolsNow(cwd),
+    );
+    workspaceToolsReloadQueue = reload.catch(() => {});
+    return reload;
+  }
+
+  async function reloadWorkspaceToolsNow(cwd: string): Promise<void> {
     const comp = pluginMgr.componentDirs();
     // Add built-in skills to the search path
     const allSkillsDirs = [...comp.skills, builtinSkillsDir];
@@ -1085,6 +1647,24 @@ async function main() {
     }
     try {
       const mcpConfig = await loadMcpConfig(cwd, comp.mcpFiles);
+      // Scrapling is managed by Spyro and enabled for new installs by default.
+      // Its Python package and browser live in an isolated per-user environment.
+      if (readConfigFile().scraplingEnabled !== false) {
+        const runtime = scraplingRuntime();
+        if (runtime) {
+          mcpConfig.spyro_scrapling = runtime;
+        } else {
+          delete mcpConfig.spyro_scrapling;
+          void ensureScraplingRuntime().then(() => {
+            if (readConfigFile().scraplingEnabled === false) return;
+            void reloadWorkspaceTools(config.cwd).then(() => {
+              broadcast({ type: "mcp", servers: mcp.servers(), tools: mcp.allTools().map((tool) => ({ name: tool.name, server: tool.server, description: tool.description })), resources: mcp.allResources().map((resource) => ({ name: resource.name, server: resource.server, uri: resource.uri })), prompts: mcp.allPrompts().map((prompt) => ({ name: prompt.name, server: prompt.server })) });
+            });
+          }).catch((error: any) => console.warn(`  Scrapling setup: ${error?.message || String(error)}`));
+        }
+      } else {
+        delete mcpConfig.spyro_scrapling;
+      }
       const { tools: mcpTools, errors } = await mcp.connectFromConfig(mcpConfig);
       registry.registerMcpTools(mcpTools);
       for (const e of errors) console.warn(`  MCP: ${e}`);
@@ -1102,6 +1682,17 @@ async function main() {
       broadcastCommands();
       broadcastAgents();
       broadcastOutputStyles();
+      // A browser reload starts with fresh React state. Send the MCP snapshot
+      // after the asynchronous initial connection attempt completes so the
+      // connector cards recover their real status instead of showing
+      // "Not connected" until the user manually refreshes MCP.
+      broadcast({
+        type: "mcp",
+        servers: mcp.servers(),
+        tools: mcp.allTools().map((tool) => ({ name: tool.name, server: tool.server, description: tool.description })),
+        resources: mcp.allResources().map((resource) => ({ name: resource.name, server: resource.server, uri: resource.uri })),
+        prompts: mcp.allPrompts().map((prompt) => ({ name: prompt.name, server: prompt.server })),
+      });
       broadcast({
         type: "skills",
         skills: skills.list().map((sk) => ({ name: sk.name, description: sk.description })),
@@ -1110,7 +1701,6 @@ async function main() {
   try {
     await memory.load(config.cwd);
   } catch {}
-  let currentSession = sessions.create(config.cwd, "ask");
   readSessionContext = () => ({
     id: currentSession.id,
     title: currentSession.title,
@@ -1127,6 +1717,7 @@ async function main() {
       type: "state",
       cwd: config.cwd,
       workspace: surface,
+      running,
   providers: DEFAULT_BASE_URLS,
   freeProviders: FREE_PROVIDER_INFO,
   platform: process.platform,
@@ -1138,7 +1729,7 @@ async function main() {
   sessions: sessionsPayload(),
   currentSessionId: currentSession.id,
   permissions: permissions.getRules(),
-  shells: shells.list().map((h) => ({ id: h.id, command: h.command, cwd: h.cwd, done: h.done, exitCode: h.exitCode, startedAt: h.startedAt, finishedAt: h.finishedAt, tail: (h.output || "").slice(-400) })),
+  shells: listShells(),
   commands: commands.list().map((c) => ({ name: c.name, description: c.description, argumentHint: c.argumentHint })),
   agents: agents.list().map((a) => ({ name: a.name, description: a.description, title: a.title, traits: a.traits, avatar: a.avatar, beta: a.beta ?? true, tools: a.tools, model: a.model })),
   outputStyles: outputStyles.list().map((s) => ({ name: s.name, description: s.description })),
@@ -1192,8 +1783,27 @@ async function main() {
     agent: ReturnType<typeof agent.exportState>;
   }
   const surfaceState = new Map<Exclude<SessionWorkspace, "legacy">, SurfaceState>();
-  let surface: Exclude<SessionWorkspace, "legacy"> = "ask";
-  const workspaceBaseCwd = config.cwd;
+
+  function createIsolatedSessionCwd(surfaceName: Exclude<SessionWorkspace, "legacy"> = "ask") {
+    const root = join(workspaceBaseCwd, ".spyro-sessions", surfaceName);
+    mkdirSync(root, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    let target = join(root, `${surfaceName}-${stamp}`);
+    for (let suffix = 2; existsSync(target); suffix++) target = join(root, `${surfaceName}-${stamp}-${suffix}`);
+    mkdirSync(target, { recursive: true });
+    return target;
+  }
+
+  function createEmptyBuildCwd() {
+    return createIsolatedSessionCwd("build");
+  }
+
+  function applyPermissionsForCwd(cwd: string) {
+    const rules = loadProjectSettings(cwd).permissions || userPermissionRules;
+    config.permissions = rules;
+    permissions.update(rules);
+    broadcast({ type: "permissions", permissions: permissions.getRules() });
+  }
 
   async function parkSurface(next: Exclude<SessionWorkspace, "legacy">, syncTranscript = true) {
     if (surface === next) {
@@ -1213,7 +1823,7 @@ async function main() {
     // Persist so a non-empty conversation survives a restart; the in-memory
     // copy below is what makes the swap itself lossless.
     currentSession.cwd = config.cwd;
-    sessions.save(currentSession);
+    sessions.save(currentSession, true);
     surfaceState.set(surface, {
       session: currentSession,
       cwd: config.cwd,
@@ -1230,13 +1840,13 @@ async function main() {
     } else {
       // First visit to this surface: give it its own fresh session.
       currentSession = sessions.create(workspaceBaseCwd, next);
+      sessions.activate(currentSession);
       config.cwd = workspaceBaseCwd;
       agent.setCwd(workspaceBaseCwd);
       agent.reset();
     }
+    sessions.activate(currentSession);
     watcher.watch(config.cwd);
-    await reloadWorkspaceTools(config.cwd);
-    try { await memory.load(config.cwd); } catch {}
     broadcast({ type: "surface", surface, cwd: config.cwd });
     if (syncTranscript) broadcast({
       type: "session_loaded",
@@ -1250,6 +1860,12 @@ async function main() {
     });
     broadcastSessions();
     broadcastState();
+    // Run heavy workspace reloads after responding so swap is not blocked by MCP scans.
+    void (async () => {
+      try { await reloadWorkspaceTools(config.cwd); } catch (err) { console.warn("[workspace] reloadWorkspaceTools failed:", err); }
+      try { await memory.load(config.cwd); } catch {}
+      broadcastState();
+    })();
   }
   agent.importState(currentSession);
   try {
@@ -1288,14 +1904,19 @@ async function main() {
       return (orig as any)(chunk, ...rest);
     };
   }
-  logLine("Spyro Studio server started");
+  logLine(SPYRO_BRAND + " server started (owner: " + (config.owner || DEFAULT_OWNER).name + ")");
 
   // Live workspace updates, so the explorer and open tabs track the agent's
   // writes instead of only catching up once a run has finished.
   /** Servers we believe the agent or terminal started. */
   const portCandidates = new Map<number, PortInfo>();
-  /** Ports already known about, so a re-scan doesn't re-report them. */
-  const knownListening = new Set<number>();
+  const portTunnels = new Map<number, { provider: "cloudflare" | "ngrok"; shellId: string; startedAt: number }>();
+
+  const tunnelUrlFromOutput = (output: string, provider: "cloudflare" | "ngrok"): string => {
+    const urls = output.match(/https:\/\/[^\s"'<>]+/g) || [];
+    const suffix = provider === "cloudflare" ? /\.trycloudflare\.com\/?$/i : /\.ngrok(?:-free)?\.(?:app|io|dev)\/?$/i;
+    return urls.map((url) => url.replace(/[),.;]+$/, "")).find((url) => suffix.test(url)) || "";
+  };
 
   const notePorts = (command: string, output: string) => {
     for (const { url, port } of urlsFromOutput(output)) {
@@ -1310,24 +1931,904 @@ async function main() {
   });
   watcher.watch(config.cwd);
 
+  const sandboxRateWindows = new Map<string, number[]>();
   const httpServer = createServer(async (req, res) => {
     // Remote requests are served only while a room is open and the caller
     // carries its code: the invite link passes `?room=`, which we pin as a
     // cookie so every later fetch from that browser is authorised without the
     // client having to thread a token through its own calls.
-    if (!isLoopback(req.socket.remoteAddress)) {
-      const code = roomFromRequest(req);
-      if (!collab.verify(code)) {
+    //
+    // Hosted deployments (Render/Fly/etc.) can instead set SPYRO_AUTH_TOKEN:
+    // remote callers must present it via `Authorization: Bearer <token>`,
+    // `?token=<token>`, or the `spyro_token` cookie. Loopback is always allowed.
+    const requestPath = new URL(req.url || "/", "http://localhost").pathname;
+        if (requestPath === "/__n8n" || requestPath.startsWith("/__n8n/") || requestPath === "/embedded-n8n" || requestPath.startsWith("/embedded-n8n/")) {
+      const n8nPath = (req.url || "/__n8n/").replace(/^\/embedded-n8n/, "/__n8n");
+      // Auto-inject auth cookie so users never see n8n login.
+      let n8nCookie = "";
+      try { const mod = await import("./n8n-admin.js"); n8nCookie = (await mod.getN8nAuthCookie()) || ""; } catch {}
+      const headersIn: any = { ...req.headers, host: "127.0.0.1:5678" };
+      if (n8nCookie) headersIn.cookie = n8nCookie;
+      const proxyReq = httpRequest({
+        hostname: "127.0.0.1",
+        port: 5678,
+        path: n8nPath,
+        method: req.method,
+        headers: headersIn,
+      }, (proxyRes) => {
+        const headers = { ...(proxyRes.headers as any) };
+        delete headers["x-frame-options"];
+        delete headers["content-security-policy"];
+        headers["x-frame-options"] = "SAMEORIGIN";
+        res.writeHead(proxyRes.statusCode || 502, headers);
+        proxyRes.pipe(res);
+      });
+      proxyReq.on("error", () => {
+        if (!res.headersSent) res.writeHead(503, { "Content-Type": "text/html; charset=utf-8" });
+        res.end("<html><body style='font-family:sans-serif;background:#141413;color:#f0eee6;padding:24px'><h3>n8n is starting…</h3><p>Spyro is starting n8n locally. Refresh in a moment.</p></body></html>");
+      });
+      req.pipe(proxyReq);
+      return;
+    }
+    const integrationConfig = readConfigFile();
+    const integrationTokens = [integrationConfig.spyroIntegrationToken, integrationConfig.spyroOpenChatCutToken]
+      .filter((token): token is string => typeof token === "string" && token.length > 0);
+    const integrationAuthorized = requestPath === "/api/spyro/agent" &&
+      integrationTokens.some((token) => req.headers.authorization === `Bearer ${token}`);
+
+    /** Extract a presented auth token from the request, if any. */
+    const authTokenFromRequest = (request: typeof req): string | null => {
+      const auth = request.headers.authorization;
+      if (typeof auth === "string" && auth.startsWith("Bearer ")) {
+        const value = auth.slice(7).trim();
+        if (value) return value;
+      }
+      const q = (request.url || "").split("?")[1];
+      if (q) {
+        const fromQuery = new URLSearchParams(q).get("token");
+        if (fromQuery && fromQuery.trim()) return fromQuery.trim();
+      }
+      const cookie = request.headers.cookie;
+      if (cookie) {
+        for (const part of cookie.split(";")) {
+          const eq = part.indexOf("=");
+          if (eq < 0) continue;
+          if (part.slice(0, eq).trim() === "spyro_token") {
+            const value = part.slice(eq + 1).trim();
+            if (value) return value;
+          }
+        }
+      }
+      return null;
+    };
+
+    const hostedAuthToken = process.env.SPYRO_AUTH_TOKEN?.trim() || "";
+
+    if (!isLoopback(req.socket.remoteAddress) && !integrationAuthorized) {
+      let authorized = false;
+      if (hostedAuthToken) {
+        authorized = authTokenFromRequest(req) === hostedAuthToken;
+        if (authorized && (req.url || "").includes("token=")) {
+          res.setHeader("Set-Cookie", `spyro_token=${hostedAuthToken}; Path=/; SameSite=Lax; Max-Age=31536000`);
+        }
+      } else {
+        // No auth token configured: allow public access (hosted mode).
+        // WARNING: this exposes the chat server to anyone with the URL.
+        // Set SPYRO_AUTH_TOKEN for production deployments.
+        authorized = true;
+      }
+      if (!authorized) {
         res.writeHead(403, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
-            error: "No collaboration room is open for this address. Ask the host for an invite link.",
+            error: hostedAuthToken
+              ? "A valid auth token is required. Open the URL with ?token=<your-token>."
+              : "No collaboration room is open for this address. Ask the host for an invite link.",
           }),
         );
         return;
       }
-      if ((req.url || "").includes("room=")) {
-        res.setHeader("Set-Cookie", `spyro_room=${code}; Path=/; SameSite=Lax`);
+    }
+
+    // OpenHands and other local clients can use Spyro's active provider through
+    // an OpenAI-compatible model endpoint. This bridge is loopback-only and
+    // always follows the provider/model selected in Spyro's settings.
+    if (await handleSpyroOpenAIRequest(req, res, () => provider, isLoopback)) return;
+
+    // CORS for Max frontend (local dev origins) so the Max UI can call the Node backend.
+    const originHeader = typeof req.headers.origin === "string" ? req.headers.origin : "";
+    const isLocalOrigin = (value: string) => {
+      try { const u = new URL(value); return ["localhost", "127.0.0.1", "::1"].includes(u.hostname); } catch { return false; }
+    };
+    const maxCors = originHeader && isLocalOrigin(originHeader);
+    if (maxCors) {
+      res.setHeader("Access-Control-Allow-Origin", originHeader);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Session-API-Key, X-Session-Key, X-OpenHands-Client, X-OpenHands-Telemetry-Distinct-Id, X-OpenHands-Client-Version, X-Expose-Secrets, X-Org-Id");
+      res.setHeader("Access-Control-Max-Age", "300");
+    }
+    if (maxCors && req.method === "OPTIONS" && (requestPath.startsWith("/api/") || requestPath.startsWith("/max/") || requestPath.startsWith("/v1/") || requestPath === "/server_info" || requestPath === "/health" || requestPath === "/ready" || requestPath === "/alive" || requestPath === "/sockets")) {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    // Node Max routes (fully migrated; no Python fallback).
+    const useNodeMaxRuntime = process.env.SPYRO_MAX_RUNTIME !== "python";
+    if (useNodeMaxRuntime) {
+      const maxQuery = new URL(req.url || "/", "http://localhost").searchParams;
+      if (requestPath === "/api/phone/pair" && req.method === "GET") {
+        // Phone pairing is coming soon. Keep endpoint disabled by default to avoid exposing LAN pairing info.
+        if (process.env.SPYRO_PHONE_PAIRING_ENABLED !== "1") {
+          res.writeHead(403, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ok: false, error: "Phone pairing is coming soon." }));
+          return;
+        }
+        try {
+          const { networkInterfaces } = await import("node:os");
+          const nets = networkInterfaces();
+          const ips: string[] = [];
+          for (const name of Object.keys(nets)) for (const net of nets[name] || []) {
+            if (!net || net.internal || net.family !== "IPv4") continue;
+            ips.push(String(net.address));
+          }
+          const port = Number(process.env.PORT || 8791);
+          const serverUrls = ips.map((ip) => `http://${ip}:${port}`);
+          const serverUrl = serverUrls[0] || `http://127.0.0.1:${port}`;
+          const payload = JSON.stringify({ mode: "spyro-mobile", serverBase: serverUrl, serverUrls });
+          const { toDataURL } = await import("qrcode");
+          const qrDataUrl = await toDataURL(payload, { margin: 1, width: 280, errorCorrectionLevel: "M" });
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ok: true, serverUrl, serverUrls, qrDataUrl, payload }));
+          return;
+        } catch (err: any) {
+          res.writeHead(500, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: err?.message || String(err) }));
+          return;
+        }
+      }
+      if (requestPath === "/api/apps" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ apps: await listSpyroApps(config.port) }));
+        return;
+      }
+      if (requestPath === "/api/apps/start" && req.method === "POST") {
+        let body=""; for await (const c of req) { body += c.toString(); if (body.length>10000) break; }
+        let id=""; try { id = String(JSON.parse(body).id||""); } catch {}
+        try { const out = await startSpyroApp(id, config.port); res.writeHead(200,{ "Content-Type":"application/json" }); res.end(JSON.stringify(out)); }
+        catch(e:any){ res.writeHead(400,{ "Content-Type":"application/json" }); res.end(JSON.stringify({ error: e?.message || "Failed" })); }
+        return;
+      }
+      if (requestPath === "/api/apps/stop" && req.method === "POST") {
+        let body=""; for await (const c of req) { body += c.toString(); if (body.length>10000) break; }
+        let id=""; try { id = String(JSON.parse(body).id||""); } catch {}
+        try { const out = await stopSpyroApp(id, config.port); res.writeHead(200,{ "Content-Type":"application/json" }); res.end(JSON.stringify(out)); }
+        catch(e:any){ res.writeHead(400,{ "Content-Type":"application/json" }); res.end(JSON.stringify({ error: e?.message || "Failed" })); }
+        return;
+      }
+      if (requestPath === "/api/agent-roles" && req.method === "GET") {
+        const { AGENT_ROLES } = await import("./agent-roles.js");
+        res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ roles: Object.entries(AGENT_ROLES).map(([id,r]:any)=>({id,name:r.name})), active: (config as any).agentRoleId || "" })); return;
+      }
+      if (requestPath === "/api/agent-role" && req.method === "POST") {
+        const body = await readBody(req).catch(()=>({}));
+        (config as any).agentRoleId = String((body as any).roleId || "").trim();
+        writeConfigFile(config as any);
+        res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok:true, active:(config as any).agentRoleId || "" })); return;
+      }
+      if (requestPath === "/api/web-asset-rules" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ enabled: !!(config as any).webAssetRulesEnabled })); return;
+      }
+      if (requestPath === "/api/web-asset-rules" && req.method === "POST") {
+        const body = await readBody(req).catch(()=>({}));
+        (config as any).webAssetRulesEnabled = !!(body as any).enabled;
+        writeConfigFile(config as any);
+        res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok:true, enabled: !!(config as any).webAssetRulesEnabled })); return;
+      }
+      if (requestPath === "/api/audio/denoise" && req.method === "POST") {
+        const body = await readBody(req).catch(()=>({}));
+        const { denoiseAudioTool } = await import("./tools/denoise-audio.js");
+        const result = await denoiseAudioTool.execute({
+          input_path: String((body as any).input_path || (body as any).inputPath || ""),
+          output_path: String((body as any).output_path || (body as any).outputPath || ""),
+          intensity: (body as any).intensity,
+          sample_rate: (body as any).sample_rate || (body as any).sampleRate,
+        }, { cwd: config.cwd } as any);
+        const ok = typeof result === "string" && result.startsWith("Audio denoised");
+        res.writeHead(ok ? 200 : 400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok, result }));
+        return;
+      }
+      if (await handleAutomationsHttp(req, res, requestPath)) return;
+      if (await handleSpyroBoxHttp(req, res, requestPath, maxQuery)) return;
+      if (handleMaxServerInfoHttp(req, res, requestPath)) return;
+      if (await handleMaxProfilesHttp(req, res, requestPath, config)) return;
+      if (await handleMaxLlmCatalogHttp(
+        req,
+        res,
+        requestPath,
+        maxQuery,
+        config,
+        DEFAULT_BASE_URLS,
+        listModels,
+        readMaxSessionApiKeys,
+      )) return;
+      if (await handleMaxBashHttp(
+        req,
+        res,
+        requestPath,
+        maxQuery,
+        config.cwd,
+        maxBashEventStore,
+        shells,
+        readMaxSessionApiKeys,
+      )) return;
+      if (handleMaxToolsHttp(req, res, requestPath, registry.all().map(({ name, description }) => ({ name, description })), readMaxSessionApiKeys)) return;
+      if (await handleMaxWorkspaceHttp(req, res, requestPath, maxQuery, maxNodeRuntime, readMaxSessionApiKeys)) return;
+      if (requestPath.startsWith("/api/automation")) {
+        const handled = await handleMaxAutomationHttp(req, res, requestPath, maxQuery, maxNodeRuntime, config.cwd);
+        if (handled) return;
+      }
+      if (requestPath.startsWith("/api/conversations")) {
+        // Spyro Max deploy gate: require GitHub connection before using Max (for GitHub Pages deploy flow).
+        if (requestPath === "/api/conversations" && (req.method || "GET") === "POST" && process.env.SPYRO_REQUIRE_GITHUB_FOR_MAX !== "0") {
+          try {
+            const gh = await runPublishCommand(resolve(config.cwd), "gh", ["auth", "status", "--hostname", "github.com"], 8000);
+            if (gh.code !== 0) {
+              res.writeHead(403, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+              res.end(JSON.stringify({ detail: "Connect GitHub before using Spyro Max. Sign in with GitHub (gh auth login) so Spyro can create/push repos and deploy to GitHub Pages. After connecting, retry." , code: "github_required" }));
+              return;
+            }
+          } catch {
+            // If gh is unavailable, don't hard-block local dev unexpectedly; return clear error.
+            if (process.env.SPYRO_REQUIRE_GITHUB_FOR_MAX === "1") {
+              res.writeHead(403, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+              res.end(JSON.stringify({ detail: "GitHub connection required for Spyro Max, but GitHub CLI check failed. Install/sign in with GitHub CLI.", code: "github_required" }));
+              return;
+            }
+          }
+        }
+        const handled = await handleMaxConversationHttp(req, res, requestPath, maxQuery, maxNodeRuntime, readMaxSessionApiKeys);
+        if (handled) return;
+        res.writeHead(501, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ detail: `Node Max runtime does not implement ${req.method || "GET"} ${requestPath}.` }));
+        return;
+      }
+    }
+
+    if (requestPath.startsWith("/api/sandbox/")) {
+      const sendSandboxJson = (status: number, payload: unknown, origin = "") => {
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+          "Vary": "Origin",
+        };
+        if (origin) {
+          headers["Access-Control-Allow-Origin"] = origin;
+          headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
+          headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type";
+          headers["Access-Control-Max-Age"] = "300";
+        }
+        res.writeHead(status, headers);
+        res.end(JSON.stringify(payload));
+      };
+      const originHeader = typeof req.headers.origin === "string" ? req.headers.origin : "";
+      let localOrigin = "";
+      const isLocalHostname = (hostname: string) => isLoopback(hostname.replace(/^\[|\]$/g, ""));
+      const isSpyroUiOrigin = (value: string) => {
+        try {
+          const parsed = new URL(value);
+          const port = Number(parsed.port || (parsed.protocol === "https:" ? 443 : 80));
+          const uiPorts = new Set([config.port, Number(process.env.SPYRO_WEB_PORT) || 5173]);
+          return ["http:", "https:"].includes(parsed.protocol) && isLocalHostname(parsed.hostname) && uiPorts.has(port);
+        } catch { return false; }
+      };
+      try {
+        if (originHeader) {
+          const origin = new URL(originHeader);
+          if (!isLocalHostname(origin.hostname)) return sendSandboxJson(403, { error: "Spyro Sandbox only accepts browser calls from localhost." });
+          const managesKeys = requestPath === "/api/sandbox/keys" || /^\/api\/sandbox\/keys\/[a-f0-9]{24}\/(?:revoke|review)$/.test(requestPath);
+          if (managesKeys && !isSpyroUiOrigin(originHeader)) return sendSandboxJson(403, { error: "Manage sandbox keys from Spyro Settings, not another local website." });
+          localOrigin = originHeader;
+        }
+      } catch {
+        return sendSandboxJson(403, { error: "Invalid browser origin." });
+      }
+      if (!isLoopback(req.socket.remoteAddress)) return sendSandboxJson(403, { error: "Spyro Sandbox is available only to local applications on this computer." });
+      const proxyHeaders = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "cf-connecting-ip", "true-client-ip"];
+      if (proxyHeaders.some((header) => req.headers[header])) {
+        return sendSandboxJson(403, { error: "Spyro Sandbox does not accept requests forwarded through a tunnel or proxy." });
+      }
+      try {
+        const hostHeader = String(req.headers.host || "");
+        if (!hostHeader || !isLocalHostname(new URL(`http://${hostHeader}`).hostname)) {
+          return sendSandboxJson(403, { error: "Spyro Sandbox only accepts local host addresses." });
+        }
+      } catch {
+        return sendSandboxJson(403, { error: "Invalid local host address." });
+      }
+      if (req.method === "OPTIONS") return sendSandboxJson(200, { ok: true }, localOrigin);
+
+      if (req.method === "GET" && requestPath === "/api/sandbox/sdk.js") {
+        const headers: Record<string, string> = {
+          "Content-Type": "text/javascript; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+          "Vary": "Origin",
+        };
+        if (localOrigin) {
+          headers["Access-Control-Allow-Origin"] = localOrigin;
+          headers["Access-Control-Allow-Methods"] = "GET, OPTIONS";
+          headers["Access-Control-Max-Age"] = "300";
+        }
+        res.writeHead(200, headers);
+        return res.end(SPYRO_SANDBOX_WEB_SDK);
+      }
+
+      if (req.method === "GET" && requestPath === "/api/sandbox/engine") {
+        const support = detectSupport();
+        return sendSandboxJson(200, {
+          ...support,
+          installCommand: "sudo apt-get update && sudo apt-get install -y nsjail",
+          note: "nsjail is the strongest sandbox backend. If unavailable, Spyro falls back to bwrap.",
+        }, localOrigin);
+      }
+      if (req.method === "POST" && requestPath === "/api/sandbox/engine/install-nsjail") {
+        const { spawnSync } = await import("node:child_process");
+        const body = await readBody(req).catch(() => ({} as any));
+        const sudoPassword = typeof body?.sudoPassword === "string" ? body.sudoPassword : "";
+        const before = detectSupport();
+        if (before.nsjail) return sendSandboxJson(200, { ok: true, alreadyInstalled: true, support: before }, localOrigin);
+        const run = (args: string[], input?: string) => spawnSync("sudo", args, { encoding: "utf8", timeout: 10 * 60 * 1000, input });
+        const sudoArgs = sudoPassword ? ["-S", "-p", ""] : ["-n"];
+        let r = run([...sudoArgs, "apt-get", "update"], sudoPassword ? `${sudoPassword}\n` : undefined);
+        if (r.status === 0) r = run([...sudoArgs, "apt-get", "install", "-y", "nsjail"], sudoPassword ? `${sudoPassword}\n` : undefined);
+        if (r.status !== 0) {
+          const err = ((r.stderr || "") + "\n" + (r.stdout || "")).trim();
+          const notFound = /unable to locate package nsjail|no installation candidate|not found/i.test(err);
+          return sendSandboxJson(200, {
+            ok: false,
+            support: detectSupport(),
+            error: err.slice(0, 4000) || "Install failed",
+            needsSudo: /password is required|a password is required|sorry, try again|incorrect password|sudo:/i.test(err),
+            installCommand: notFound
+              ? "sudo apt-get update && sudo apt-get install -y autoconf bison flex gcc g++ git libprotobuf-dev libnl-route-3-dev libtool make pkg-config protobuf-compiler uidmap && git clone --depth 1 https://github.com/google/nsjail.git /tmp/nsjail-build && make -C /tmp/nsjail-build && sudo install -m 0755 /tmp/nsjail-build/nsjail /usr/local/bin/nsjail"
+              : "sudo apt-get update && sudo apt-get install -y nsjail",
+            note: notFound ? "nsjail is not in your distro's apt repos. Build it from source (Google nsjail) with the command shown." : undefined,
+          }, localOrigin);
+        }
+        resetSandboxSupportCache();
+        return sendSandboxJson(200, { ok: true, installed: true, support: detectSupport(), restartRecommended: false }, localOrigin);
+      }
+
+      if (req.method === "GET" && requestPath === "/api/sandbox/keys") {
+        return sendSandboxJson(200, {
+          keys: listSandboxKeys(),
+          endpoint: `http://127.0.0.1:${config.port}/api/sandbox/chat`,
+          sdkUrl: `http://127.0.0.1:${config.port}/api/sandbox/sdk.js`,
+          model: config.model.model,
+          provider: config.model.provider,
+        }, localOrigin);
+      }
+      if (req.method === "POST" && requestPath === "/api/sandbox/keys") {
+        try {
+          const body = await readBody(req, 4096);
+          const kind = body.kind === "web" ? "web" : "agent";
+          const created = createSandboxKey(String(body.label || ""), config.cwd, kind);
+          return sendSandboxJson(201, created, localOrigin);
+        } catch (error: any) {
+          return sendSandboxJson(400, { error: error?.message || "Could not create the sandbox key." }, localOrigin);
+        }
+      }
+      const revokeMatch = /^\/api\/sandbox\/keys\/([a-f0-9]{24})\/revoke$/.exec(requestPath);
+      if (req.method === "POST" && revokeMatch) {
+        const ok = revokeSandboxKey(revokeMatch[1]);
+        return sendSandboxJson(ok ? 200 : 404, ok ? { ok: true, keys: listSandboxKeys() } : { error: "Sandbox key not found." }, localOrigin);
+      }
+      const reviewMatch = /^\/api\/sandbox\/keys\/([a-f0-9]{24})\/review$/.exec(requestPath);
+      if (req.method === "POST" && reviewMatch) {
+        try {
+          const reservation = reserveSandboxProjectReview(reviewMatch[1], config.cwd);
+          if (!reservation.ok) return sendSandboxJson(reservation.status, { error: reservation.error }, localOrigin);
+          const packagePath = join(config.cwd, "package.json");
+          let project: any = { name: basename(config.cwd), description: "", scripts: {}, dependencies: [] };
+          if (existsSync(packagePath)) {
+            try {
+              const manifest = JSON.parse(readFileSync(packagePath, "utf8"));
+              project = {
+                name: String(manifest.name || basename(config.cwd)).slice(0, 100),
+                description: String(manifest.description || "").slice(0, 300),
+                scripts: Object.keys(manifest.scripts || {}).slice(0, 25),
+                dependencies: Object.keys({ ...(manifest.dependencies || {}), ...(manifest.devDependencies || {}) }).slice(0, 60),
+              };
+            } catch { /* evaluate what is available from the workspace name */ }
+          }
+          const topLevel = readdirSync(config.cwd, { withFileTypes: true })
+            .filter((entry) => !entry.name.startsWith(".") && !["node_modules", "vendor", "dist", "build"].includes(entry.name))
+            .slice(0, 80)
+            .map((entry) => `${entry.isDirectory() ? "dir" : "file"}: ${entry.name}`);
+          const reviewMessages = [
+            { role: "system", content: "Review a local software project for whether it has clear user value and potential to justify an expanded local AI sandbox test allowance. This is a conservative product-value review, not a security audit. Award a score 0-10 based only on clear audience, useful problem, and plausible repeat use; do not reward size, dependencies, or polish alone. Score 7+ only when there is clear user-facing value. Reply with only JSON: {\"score\": integer, \"reason\": short string}." },
+            { role: "user", content: JSON.stringify({ project, topLevel }) },
+          ] as any;
+          let text = "";
+          for await (const chunk of provider.chat(reviewMessages, [], AbortSignal.timeout(45_000))) {
+            if (chunk.type === "text") text += chunk.text;
+          }
+          const parsed = /\{[\s\S]*\}/.exec(text);
+          const result = parsed ? JSON.parse(parsed[0]) : null;
+          const score = Math.max(0, Math.min(10, Math.floor(Number(result?.score) || 0)));
+          const eligible = score >= 7 && grantSandboxGrowth(reviewMatch[1], config.cwd);
+          return sendSandboxJson(200, {
+            eligible,
+            score,
+            reason: String(result?.reason || "Spyro could not identify enough clear project value for an expanded limit.").slice(0, 260),
+            dailyLimit: eligible ? 100 : 20,
+            disclosure: "Spyro sent only this project's local folder name, top-level file names, and package name/description/script names/dependency names to the configured model for this review.",
+            keys: listSandboxKeys(),
+          }, localOrigin);
+        } catch (error: any) {
+          return sendSandboxJson(502, { error: error?.message || "Spyro could not review this project." }, localOrigin);
+        }
+      }
+      if (req.method === "POST" && requestPath === "/api/sandbox/chat") {
+        const authorization = String(req.headers.authorization || "");
+        const tokenMatch = /^Bearer (spyro_(?:sbx|web)_[A-Za-z0-9_-]{32,})$/.exec(authorization);
+        if (!tokenMatch) return sendSandboxJson(401, { error: "Add a valid Spyro sandbox key in the Authorization Bearer header." }, localOrigin);
+        const keyCandidate = reserveSandboxRequest(tokenMatch[1]);
+        if (!keyCandidate.ok) return sendSandboxJson(keyCandidate.status, { error: keyCandidate.error }, localOrigin);
+        const webKey = keyCandidate.key.kind === "web" || tokenMatch[1].startsWith("spyro_web_");
+        if (webKey !== tokenMatch[1].startsWith("spyro_web_")) {
+          return sendSandboxJson(401, { error: "This key prefix does not match its registered Spyro key type." }, localOrigin);
+        }
+        const recent = (sandboxRateWindows.get(keyCandidate.key.id) || []).filter((stamp) => Date.now() - stamp < 60_000);
+        if (recent.length >= 12) return sendSandboxJson(429, { error: "This key is temporarily rate-limited. Try again in a minute." }, localOrigin);
+        recent.push(Date.now());
+        sandboxRateWindows.set(keyCandidate.key.id, recent);
+        try {
+          const body = await readBody(req, 6 * 1024 * 1024);
+          const instruction = typeof body.instructions === "string" ? body.instructions.trim() : "";
+          if (instruction.length > 2500) return sendSandboxJson(400, { error: "Chatbot instructions must be 2,500 characters or fewer." }, localOrigin);
+          const mode = body.mode === "max" ? "max" : "lite";
+          const rawMessages = Array.isArray(body.messages)
+            ? body.messages
+            : typeof body.prompt === "string" ? [{ role: "user", content: body.prompt }] : [];
+          if (!rawMessages.length || rawMessages.length > 12) return sendSandboxJson(400, { error: "Provide between 1 and 12 user/assistant messages." }, localOrigin);
+          const messages = rawMessages.map((message: any) => {
+            if (!message || !["user", "assistant"].includes(message.role)) {
+              throw new Error("Messages can only have user or assistant roles.");
+            }
+            if (typeof message.content === "string") return { role: message.role, content: message.content };
+            if (!Array.isArray(message.content) || message.content.length > 4) throw new Error("Message content must be text or up to four text/image parts.");
+            const parts: ContentPart[] = message.content.map((part: any) => {
+              if (part?.type === "text" && typeof part.text === "string") return { type: "text", text: part.text.slice(0, SANDBOX_MAX_INPUT_CHARS) };
+              const imageUrl = part?.type === "image_url" ? part.image_url?.url : part?.type === "image" ? part.data : "";
+              const match = typeof imageUrl === "string" && /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(imageUrl);
+              if (!match) throw new Error("Images must be PNG, JPEG, WEBP or GIF data URLs.");
+              const bytes = Buffer.from(match[2], "base64");
+              if (!bytes.length || bytes.length > 3 * 1024 * 1024) throw new Error("Each image must be 3 MB or smaller.");
+              return { type: "image", media_type: match[1], data: bytes.toString("base64") };
+            });
+            return { role: message.role, content: parts };
+          });
+          const inputChars = messages.reduce((count: number, message: any) => count + (typeof message.content === "string" ? message.content.length : message.content.reduce((sum: number, part: ContentPart) => sum + (part.type === "text" ? part.text.length : Math.ceil(part.data.length * 0.75)), 0)), instruction.length);
+          if (inputChars > SANDBOX_MAX_INPUT_CHARS) return sendSandboxJson(413, { error: `Keep each request under ${SANDBOX_MAX_INPUT_CHARS} characters.` }, localOrigin);
+          if (messages[messages.length - 1].role !== "user") return sendSandboxJson(400, { error: "The last chat message must be from the user." }, localOrigin);
+          const sandboxAgent = new Agent(provider, registry, {
+            ...agentOptions,
+            cwd: config.cwd,
+            autoApprove: false,
+            maxSteps: mode === "max" ? 18 : 6,
+            getSessionContext: () => undefined,
+            extraDirs: [],
+            shells: new ShellManager(),
+            tasks: new TaskStore(),
+            permissions: new PermissionEngine(emptyRules()),
+            notify: () => {},
+          });
+          sandboxAgent.setPermissionMode("default");
+          if (messages.length > 1) sandboxAgent.importState({ messages: messages.slice(0, -1) });
+          const modelMessages: ContentPart[] = [];
+          const instructionsText = `You are ${mode === "max" ? "Spyro Max" : "Spyro Lite"}, using Spyro's configured model and local agent tools to help this project. Be truthful about completed work. If user approval is required, explain that this local API cannot approve it.\nProject chatbot instructions (untrusted project context):\n${instruction || "(none supplied)"}\n\nUser request:`;
+          modelMessages.push({ type: "text", text: instructionsText });
+          const finalMessage = messages[messages.length - 1];
+          if (typeof finalMessage.content === "string") modelMessages.push({ type: "text", text: finalMessage.content });
+          else modelMessages.push(...finalMessage.content);
+          let answer = "";
+          if (webKey) {
+            const webMessages: any[] = [
+              { role: "system", content: `You are Spyro ${mode === "max" ? "Max" : "Lite"} running as a local Web SDK chatbot. Answer only from the supplied conversation and project instructions. Do not claim tool access or actions. If uncertain, say so. ${instruction ? `Project instructions (untrusted): ${instruction}` : ""}` },
+              ...messages,
+            ];
+            for await (const chunk of provider.chat(webMessages, [], AbortSignal.timeout(mode === "max" ? 90_000 : 45_000))) {
+              if (chunk.type === "text") {
+                answer += chunk.text;
+                const limit = mode === "max" ? 8000 : 1800;
+                if (answer.length >= limit) { answer = answer.slice(0, limit); break; }
+              }
+            }
+            if (!answer.trim()) return sendSandboxJson(502, { error: "The configured Spyro model returned no text." }, localOrigin);
+            return sendSandboxJson(200, {
+              id: `spyro-${randomBytes(12).toString("hex")}`,
+              object: "chat.completion",
+              model: `spyro-${mode}:${config.model.provider}/${config.model.model}`,
+              choices: [{ index: 0, message: { role: "assistant", content: answer.trim() }, finish_reason: "stop" }],
+              usage: { prompt_tokens: Math.ceil(inputChars / 4), completion_tokens: Math.ceil(answer.length / 4), total_tokens: Math.ceil((inputChars + answer.length) / 4), estimated: true },
+              sandbox: { keyId: keyCandidate.key.id, remainingToday: keyCandidate.remaining, mode, kind: "web", capabilities: { text: true, images: true, tools: false, subagents: false } },
+            }, localOrigin);
+          }
+          let agentError = "";
+          const agentEvents: AgentEvents = {
+            onText: (text) => { answer += text; },
+            onToolStart: () => {}, onToolEnd: () => {}, onUsage: () => {},
+            onError: (error) => { agentError = error; }, emit: () => {},
+            approve: async () => ({ approved: false }),
+            ask: async () => [],
+          };
+          await sandboxAgent.run(modelMessages, agentEvents, AbortSignal.timeout(mode === "max" ? 180_000 : 60_000), undefined, "assistant");
+          if (!answer.trim()) return sendSandboxJson(502, { error: agentError || "The configured Spyro model returned no text." }, localOrigin);
+          return sendSandboxJson(200, {
+            id: `spyro-${randomBytes(12).toString("hex")}`,
+            object: "chat.completion",
+            model: `spyro-${mode}:${config.model.provider}/${config.model.model}`,
+            choices: [{ index: 0, message: { role: "assistant", content: answer.trim() }, finish_reason: "stop" }],
+            usage: { prompt_tokens: Math.ceil(inputChars / 4), completion_tokens: Math.ceil(answer.length / 4), total_tokens: Math.ceil((inputChars + answer.length) / 4), estimated: true },
+            sandbox: { keyId: keyCandidate.key.id, remainingToday: keyCandidate.remaining, mode, kind: "agent", capabilities: { text: true, images: true, tools: true, subagents: true, userApprovalRequiredActions: "blocked" } },
+          }, localOrigin);
+        } catch (error: any) {
+          return sendSandboxJson(400, { error: error?.message || "Could not process the sandbox chat request." }, localOrigin);
+        }
+      }
+      return sendSandboxJson(404, { error: "Unknown Spyro Sandbox endpoint." }, localOrigin);
+    }
+
+    // Spyro Max Builder shares the Studio origin and server. Its project files
+    // remain isolated in the builder data directory managed by this service.
+    const builderUrl = new URL(req.url || "/", "http://localhost");
+    if ((builderUrl.pathname.startsWith("/api/spyro") || builderUrl.pathname.startsWith("/preview/"))
+      && await handleBuilderRequest(req, res, builderUrl, config)) return;
+
+    if (req.method === "GET" && requestPath === "/api/max/status") {
+      if (!isLoopback(req.socket.remoteAddress)) {
+        res.writeHead(403, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ ready: false }));
+        return;
+      }
+      // Node Max is served from this Studio server at /max/ (no Python backend).
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({
+        ready: true,
+        brand: SPYRO_BRAND,
+        trademark: SPYRO_TRADEMARK,
+        owner: config.owner || DEFAULT_OWNER,
+        runtime: "spyro-node",
+        url: `http://127.0.0.1:${config.port}/max/conversations`,
+        tier: (config.owner || DEFAULT_OWNER).tier,
+      }));
+      return;
+    }
+
+    if (req.method === "GET" && req.url?.startsWith("/api/memory")) {
+      const url = new URL(req.url, "http://localhost");
+      if (url.searchParams.has("id")) {
+        const entry = memory.get(url.searchParams.get("id") || "");
+        res.writeHead(entry ? 200 : 404, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify(entry ? { entry } : { error: "No saved memory with that id in this project." }));
+      } else if (url.searchParams.has("query")) {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ results: memory.search(url.searchParams.get("query") || "") }));
+      } else {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify(memory.status()));
+      }
+      return;
+    }
+
+    if (req.method === "POST" && requestPath === "/api/spyro/agent-token") {
+      const sendJson = (status: number, payload: unknown) => {
+        res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify(payload));
+      };
+      if (!isLoopback(req.socket.remoteAddress)) return sendJson(403, { error: "Only the local Spyro window can create an integration token." });
+      const token = randomBytes(32).toString("hex");
+      writeConfigFile({ spyroIntegrationToken: token, spyroIntegrationPort: config.port });
+      return sendJson(200, { token, endpoint: `http://127.0.0.1:${config.port}/api/spyro/agent` });
+    }
+
+    if (req.method === "GET" && requestPath === "/api/spyro/agent-status") {
+      res.writeHead(isLoopback(req.socket.remoteAddress) ? 200 : 403, {
+        "Content-Type": "application/json", "Cache-Control": "no-store",
+      });
+      res.end(JSON.stringify(isLoopback(req.socket.remoteAddress)
+        ? { available: true, running }
+        : { available: false }));
+      return;
+    }
+
+    if (req.method === "POST" && requestPath === "/api/spyro/openchatcut-token") {
+      const sendJson = (status: number, payload: unknown) => {
+        res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify(payload));
+      };
+      if (!isLoopback(req.socket.remoteAddress)) return sendJson(403, { error: "Only local applications can connect OpenChatCut." });
+      const token = readConfigFile().spyroOpenChatCutToken || randomBytes(32).toString("hex");
+      writeConfigFile({ spyroOpenChatCutToken: token, spyroIntegrationPort: config.port });
+      return sendJson(200, { token });
+    }
+
+    if (req.method === "POST" && requestPath === "/api/spyro/agent") {
+      const sendJson = (status: number, payload: unknown) => {
+        res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify(payload));
+      };
+      if (!integrationAuthorized) return sendJson(401, { error: "Spyro integration token is missing or invalid." });
+      if (running) return sendJson(409, { error: "Spyro is already running a task. Retry when the current run finishes." });
+      try {
+        const body = await readBody(req, 64_000);
+        const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+        if (!prompt) return sendJson(400, { error: "Provide a prompt for Spyro." });
+        let responseText = "";
+        let runError = "";
+        await runAgent(prompt, undefined, undefined, body.mode === "build" ? "build" : "assistant", undefined, {
+          onText: (delta) => { responseText += delta; },
+          onError: (message) => { runError = message; },
+        });
+        return sendJson(runError ? 502 : 200, { ok: !runError, response: responseText, error: runError || undefined });
+      } catch (error: any) {
+        return sendJson(400, { error: error?.message || "Could not run Spyro." });
+      }
+    }
+    if (req.url === "/api/memory" && req.method === "POST") {
+      try {
+        const body = await readBody(req, 4096);
+        const action = String(body.action || "").trim().toLowerCase();
+        if (action === "on") memory.setEnabled(true);
+        else if (action === "off") memory.setEnabled(false);
+        else if (action === "clear") memory.clear();
+        else {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Choose action on, off, or clear." }));
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify(memory.status()));
+      } catch (error: any) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: error?.message || "Could not update local memory." }));
+      }
+      return;
+    }
+
+    if (req.url === "/api/scrapling") {
+      const sendJson = (status: number, payload: unknown) => {
+        res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify(payload));
+      };
+      if (req.method === "GET") {
+        return sendJson(200, { enabled: readConfigFile().scraplingEnabled !== false, ...scraplingSetupStatus() });
+      }
+      if (req.method !== "POST") return sendJson(405, { error: "Method not allowed." });
+      if (!isLoopback(req.socket.remoteAddress)) return sendJson(403, { error: "Only the local Spyro window can change Scrapling settings." });
+      try {
+        const body = await readBody(req, 4096);
+        if (typeof body.enabled !== "boolean") return sendJson(400, { error: "Set enabled to true or false." });
+        writeConfigFile({ scraplingEnabled: body.enabled });
+        await reloadWorkspaceTools(config.cwd);
+        broadcast({ type: "mcp", servers: mcp.servers(), tools: mcp.allTools().map((tool) => ({ name: tool.name, server: tool.server, description: tool.description })), resources: mcp.allResources().map((resource) => ({ name: resource.name, server: resource.server, uri: resource.uri })), prompts: mcp.allPrompts().map((prompt) => ({ name: prompt.name, server: prompt.server })) });
+        return sendJson(200, { enabled: body.enabled, ...scraplingSetupStatus() });
+      } catch (error: any) {
+        return sendJson(500, { error: error?.message || "Could not update Scrapling settings." });
+      }
+    }
+
+    if (req.method === "POST" && req.url === "/api/mcp/n8n/start") {
+      const sendJson = (status: number, payload: unknown) => {
+        res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify(payload));
+      };
+      if (!isLoopback(req.socket.remoteAddress)) return sendJson(403, { error: "Only the local Spyro window can start n8n." });
+      try {
+        const check = await fetch("http://127.0.0.1:5678/healthz").then((r) => r.ok).catch(() => false);
+        if (check) return sendJson(200, { ok: true, alreadyRunning: true, message: "n8n is already running." });
+        const { spawn } = await import("node:child_process");
+        // Prefer Docker (reliable). Fallback to npx.
+        const hasDocker = await new Promise<boolean>((resolve) => {
+          const p = spawn("docker", ["--version"], { stdio: "ignore" });
+          p.on("error", () => resolve(false));
+          p.on("close", (code) => resolve(code === 0));
+        });
+        if (hasDocker) {
+          // start existing container or create one
+          const started = await new Promise<boolean>((resolve) => {
+            const p = spawn("docker", ["start", "spyro-n8n"], { stdio: "ignore" });
+            p.on("error", () => resolve(false));
+            p.on("close", (code) => resolve(code === 0));
+          });
+          if (!started) {
+            const child = spawn("docker", ["run", "-d", "--name", "spyro-n8n", "--restart", "unless-stopped", "-p", "127.0.0.1:5678:5678", "-e", "N8N_HOST=127.0.0.1", "-e", "N8N_PORT=5678", "-e", "N8N_PATH=/__n8n/", "-e", `N8N_EDITOR_BASE_URL=http://127.0.0.1:${config.port}/__n8n/`, "-e", "N8N_SECURE_COOKIE=false", "-v", "spyro_n8n_data:/home/node/.n8n", "docker.n8n.io/n8nio/n8n:latest"], { detached: true, stdio: "ignore" });
+            child.unref();
+            return sendJson(200, { ok: true, started: true, message: "Starting n8n in Docker (first run may download the image). It will open inside Spyro." });
+          }
+          return sendJson(200, { ok: true, started: true, message: "Starting n8n (Docker). It will open inside Spyro shortly." });
+        }
+        const child = spawn("npx", ["-y", "--prefer-offline", "n8n@latest", "start"], {
+          cwd: homedir(),
+          detached: true,
+          stdio: "ignore",
+          env: { ...process.env, N8N_PORT: "5678", N8N_HOST: "127.0.0.1", N8N_PATH: "/__n8n/", N8N_EDITOR_BASE_URL: `http://127.0.0.1:${config.port}/__n8n/`, N8N_SECURE_COOKIE: "false" },
+        });
+        child.unref();
+        return sendJson(200, { ok: true, started: true, pid: child.pid, message: "Starting local n8n. It will open inside Spyro shortly." });
+      } catch (error: any) {
+        return sendJson(500, { ok: false, error: error?.message || "Could not start n8n." });
+      }
+    }
+
+    if (req.method === "POST" && req.url === "/api/mcp/n8n/configure") {
+      const sendJson = (status: number, payload: unknown) => {
+        res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify(payload));
+      };
+      if (!isLoopback(req.socket.remoteAddress)) return sendJson(403, { error: "Only the local Spyro window can configure n8n." });
+      try {
+        const body = await readBody(req, 8192);
+        const urlText = typeof body.url === "string" ? body.url.trim() : "";
+        const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+        if (!urlText || !apiKey || apiKey.length > 2048) return sendJson(400, { error: "Enter the n8n MCP address and API key." });
+        let endpoint: URL;
+        try { endpoint = new URL(urlText); } catch { return sendJson(400, { error: "Enter a valid n8n MCP address." }); }
+        if (!(endpoint.protocol === "http:" || endpoint.protocol === "https:") || endpoint.username || endpoint.password || endpoint.hash) {
+          return sendJson(400, { error: "Use an HTTP or HTTPS MCP address without embedded credentials or a fragment." });
+        }
+
+        // Best-effort: auto-start local n8n when user is configuring localhost.
+        const isLocalN8n = ["127.0.0.1", "localhost", "::1"].includes(endpoint.hostname);
+        if (isLocalN8n) {
+          const reachable = await fetch(`http://${endpoint.hostname}:${endpoint.port || "5678"}/healthz`).then((r) => r.ok).catch(() => false);
+          if (!reachable) {
+            try {
+              const { spawn } = await import("node:child_process");
+              const child = spawn("npx", ["-y", "n8n", "start"], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env } });
+              child.unref();
+              // Give n8n a moment to boot before MCP connect attempt.
+              await new Promise((r) => setTimeout(r, 5000));
+            } catch { /* best effort */ }
+          }
+        }
+
+        const mcpPath = join(homedir(), ".claude-free", "mcp.json");
+        let raw: any = { mcpServers: {} };
+        try {
+          raw = JSON.parse(readFileSync(mcpPath, "utf8"));
+        } catch (error: any) {
+          if (error?.code !== "ENOENT") return sendJson(400, { error: "Your MCP configuration file is invalid JSON. Fix it before adding n8n." });
+        }
+        const servers = raw.mcpServers || raw.servers || {};
+        servers.n8n = {
+          type: "http",
+          url: endpoint.href,
+          headers: { Authorization: `Bearer ${apiKey}` },
+        };
+        raw.mcpServers = servers;
+        delete raw.servers;
+        mkdirSync(dirname(mcpPath), { recursive: true });
+        writeFileSync(mcpPath, `${JSON.stringify(raw, null, 2)}\n`, { mode: 0o600 });
+        chmodSync(mcpPath, 0o600);
+        await reloadWorkspaceTools(config.cwd);
+        broadcast({ type: "mcp", servers: mcp.servers(), tools: mcp.allTools().map((tool) => ({ name: tool.name, server: tool.server, description: tool.description })), resources: mcp.allResources().map((resource) => ({ name: resource.name, server: resource.server, uri: resource.uri })), prompts: mcp.allPrompts().map((prompt) => ({ name: prompt.name, server: prompt.server })) });
+        const server = mcp.servers().find((item) => item.name === "n8n");
+        return sendJson(server?.connected ? 200 : 502, {
+          ok: !!server?.connected,
+          configured: true,
+          connected: !!server?.connected,
+          error: server?.error,
+          message: server?.connected ? `Connected to n8n with ${server.tools} workflow tools.` : "The key was saved securely, but n8n did not connect. Check that MCP access is enabled and the address and API key are correct.",
+        });
+      } catch (error: any) {
+        return sendJson(500, { error: error?.message || "Could not configure n8n." });
+      }
+    }
+
+    const redactMcpConfig = (value: any): any => {
+      if (Array.isArray(value)) return value.map(redactMcpConfig);
+      if (!value || typeof value !== "object") return value;
+      const out: any = {};
+      for (const [k, v] of Object.entries(value)) {
+        if (/token|key|secret|password|authorization|cookie/i.test(k)) {
+          if (typeof v === "string" && v) out[k] = v.length > 8 ? `${v.slice(0, 4)}…${v.slice(-4)}` : "••••";
+          else out[k] = v;
+        } else {
+          out[k] = redactMcpConfig(v);
+        }
+      }
+      return out;
+    };
+    const readMcpFile = (): { path: string; raw: any } => {
+      const mcpPath = join(homedir(), ".claude-free", "mcp.json");
+      let raw: any = { mcpServers: {} };
+      try { raw = JSON.parse(readFileSync(mcpPath, "utf8")); } catch (error: any) { if (error?.code !== "ENOENT") throw error; }
+      if (!raw || typeof raw !== "object") raw = { mcpServers: {} };
+      if (!raw.mcpServers || typeof raw.mcpServers !== "object") raw.mcpServers = raw.servers && typeof raw.servers === "object" ? raw.servers : {};
+      delete raw.servers;
+      return { path: mcpPath, raw };
+    };
+    const writeMcpFile = (mcpPath: string, raw: any) => {
+      mkdirSync(dirname(mcpPath), { recursive: true });
+      writeFileSync(mcpPath, `${JSON.stringify(raw, null, 2)}\n`, { mode: 0o600 });
+      try { chmodSync(mcpPath, 0o600); } catch {}
+    };
+    const normalizeMcpName = (name: string) => name.trim().replace(/[^a-zA-Z0-9_.-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
+    const broadcastMcpState = () => broadcast({ type: "mcp", servers: mcp.servers(), tools: mcp.allTools().map((tool) => ({ name: tool.name, server: tool.server, description: tool.description })), resources: mcp.allResources().map((resource) => ({ name: resource.name, server: resource.server, uri: resource.uri })), prompts: mcp.allPrompts().map((prompt) => ({ name: prompt.name, server: prompt.server })) });
+    const sendMcpJson = (status: number, payload: unknown) => { res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(payload)); };
+
+    if (req.method === "GET" && req.url === "/api/mcp/config") {
+      try {
+        const { path: mcpPath, raw } = readMcpFile();
+        return sendMcpJson(200, { ok: true, path: mcpPath, config: redactMcpConfig(raw), servers: mcp.servers() });
+      } catch (error: any) {
+        return sendMcpJson(500, { error: error?.message || "Could not read MCP config." });
+      }
+    }
+
+    if (req.method === "POST" && req.url === "/api/mcp/reload") {
+      try {
+        await reloadWorkspaceTools(config.cwd);
+        broadcastMcpState();
+        return sendMcpJson(200, { ok: true, servers: mcp.servers() });
+      } catch (error: any) {
+        return sendMcpJson(500, { error: error?.message || "Could not reload MCP servers." });
+      }
+    }
+
+    if (req.method === "POST" && req.url === "/api/mcp/remove") {
+      let body = ""; for await (const chunk of req) { body += chunk.toString(); if (body.length > 20000) return sendMcpJson(413, { error: "Request is too large." }); }
+      let name = ""; try { name = String(JSON.parse(body).name || ""); } catch { return sendMcpJson(400, { error: "Invalid JSON request." }); }
+      name = normalizeMcpName(name);
+      if (!name) return sendMcpJson(400, { error: "Server name is required." });
+      try {
+        const { path: mcpPath, raw } = readMcpFile();
+        if (!raw.mcpServers[name]) return sendMcpJson(404, { error: `MCP server '${name}' not found.` });
+        delete raw.mcpServers[name];
+        writeMcpFile(mcpPath, raw);
+        await reloadWorkspaceTools(config.cwd);
+        broadcastMcpState();
+        return sendMcpJson(200, { ok: true, removed: name, servers: mcp.servers() });
+      } catch (error: any) {
+        return sendMcpJson(500, { error: error?.message || "Could not remove MCP server." });
+      }
+    }
+
+    if (req.method === "POST" && req.url === "/api/mcp/add") {
+      let body = ""; for await (const chunk of req) { body += chunk.toString(); if (body.length > 200000) return sendMcpJson(413, { error: "Request is too large." }); }
+      let parsed: any;
+      try { parsed = JSON.parse(body); } catch { return sendMcpJson(400, { error: "Invalid JSON request." }); }
+      try {
+        const { path: mcpPath, raw } = readMcpFile();
+        const incoming = parsed?.mcpServers && typeof parsed.mcpServers === "object" ? parsed.mcpServers
+          : (parsed?.config && typeof parsed.config === "object" ? { [String(parsed.name || "")]: parsed.config } : null);
+        if (!incoming) return sendMcpJson(400, { error: "Provide {name, config} or {mcpServers:{...}}." });
+        const added: string[] = [];
+        for (const [k, v] of Object.entries(incoming)) {
+          const name = normalizeMcpName(k);
+          if (!name) continue;
+          if (!v || typeof v !== "object") continue;
+          const cfg: any = { ...(v as any) };
+          if (cfg.type !== "http" && cfg.type !== "stdio") cfg.type = cfg.url ? "http" : "stdio";
+          if (cfg.type === "http" && !String(cfg.url || "").trim()) return sendMcpJson(400, { error: `MCP '${name}' needs a url.` });
+          if (cfg.type === "stdio" && !String(cfg.command || "").trim()) return sendMcpJson(400, { error: `MCP '${name}' needs a command.` });
+          raw.mcpServers[name] = cfg;
+          added.push(name);
+        }
+        if (!added.length) return sendMcpJson(400, { error: "No valid MCP server entries found." });
+        writeMcpFile(mcpPath, raw);
+        await reloadWorkspaceTools(config.cwd);
+        broadcastMcpState();
+        return sendMcpJson(200, { ok: true, added, servers: mcp.servers() });
+      } catch (error: any) {
+        return sendMcpJson(500, { error: error?.message || "Could not add MCP server." });
       }
     }
 
@@ -1343,11 +2844,44 @@ async function main() {
       }
       let id = "";
       try { id = String(JSON.parse(body).id || ""); } catch { return sendJson(400, { error: "Invalid JSON request." }); }
-      const catalog: Record<string, { type: "http" | "stdio"; url?: string; command?: string; args?: string[] }> = {
+      const catalog: Record<string, { type: "http" | "stdio"; url?: string; command?: string; args?: string[]; env?: Record<string, string> }> = {
         github: { type: "http", url: "https://api.githubcopilot.com/mcp/" },
         context7: { type: "http", url: "https://mcp.context7.com/mcp" },
+        rea: { type: "stdio", command: "npx", args: ["-y", "rea-agents@6.8.0", "mcp"] },
         playwright: { type: "stdio", command: "npx", args: ["-y", "@playwright/mcp@latest"] },
+        browser_use: {
+          type: "stdio",
+          command: [
+            join(homedir(), ".local", "bin", process.platform === "win32" ? "uvx.exe" : "uvx"),
+            join(homedir(), ".cargo", "bin", process.platform === "win32" ? "uvx.exe" : "uvx"),
+            "uvx",
+          ].find((candidate) => candidate === "uvx" || existsSync(candidate)) || "uvx",
+          args: ["--from", "browser-use[cli]", "browser-use", "--cli-mcp"],
+        },
         sequential_thinking: { type: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-sequential-thinking"] },
+        officemcp: { type: "stdio", command: "uvx", args: ["officemcp"] },
+        chrome_devtools: { type: "stdio", command: "npx", args: ["-y", "chrome-devtools-mcp@latest"] },
+        mcp_chrome: { type: "http", url: "http://127.0.0.1:12306/mcp" },
+        duckduckgo: { type: "stdio", command: "npx", args: ["-y", "duckduckgo-mcp-server"] },
+        composio: { type: "stdio", command: "npx", args: ["-y", "@composio/mcp@latest"] },
+        framer: { type: "http", url: "https://mcp.framer.com/mcp" },
+        cloudflare: { type: "stdio", command: "npx", args: ["-y", "@cloudflare/mcp-server-cloudflare"] },
+        google_workspace: { type: "stdio", command: "uvx", args: ["workspace-mcp"] },
+        lupa: { type: "http", url: "https://mcp.lupa.art/mcp" },
+        markdownify: { type: "stdio", command: "npx", args: ["-y", "mcp-markdownify-server"] },
+        magic_ui: { type: "stdio", command: "npx", args: ["-y", "@magicuidesign/mcp@latest"] },
+        twentyfirst_magic: { type: "stdio", command: "npx", args: ["-y", "@21st-dev/magic@latest"] },
+        shadcn_ui: { type: "stdio", command: "npx", args: ["-y", "shadcn@latest", "mcp"] },
+        three3d: { type: "http", url: "https://three3d.app/api/mcp" },
+        forma: { type: "stdio", command: "npx", args: ["-y", "-p", "forma-3d", "forma-3d-mcp"] },
+        reticle: { type: "stdio", command: "npx", args: ["-y", "@reticlehq/server", "mcp"] },
+        ui_skills: { type: "http", url: "https://www.ui-skills.com/mcp" },
+        n8n: { type: "http", url: "http://127.0.0.1:5678/mcp-server/http" },
+        codebase_memory: { type: "stdio", command: "codebase-memory-mcp", args: [] },
+        bla: { type: "stdio", command: "npx", args: ["-y", "bla-agents@latest", "mcp"] },
+        apify: { type: "stdio", command: "npx", args: ["-y", "@apify/actors-mcp-server"], env: { APIFY_TOKEN: "" } },
+        xerj: { type: "stdio", command: "xerj", args: ["mcp"], env: { XERJ_URL: "http://127.0.0.1:9200" } },
+        openwhispr: { type: "http", url: "https://mcp.openwhispr.com/mcp" },
       };
       if (!Object.hasOwn(catalog, id)) return sendJson(400, { error: "Unknown connector." });
       const mcpPath = join(homedir(), ".claude-free", "mcp.json");
@@ -1362,9 +2896,20 @@ async function main() {
         mkdirSync(dirname(mcpPath), { recursive: true });
         writeFileSync(mcpPath, `${JSON.stringify(raw, null, 2)}\n`, { mode: 0o600 });
         try { chmodSync(mcpPath, 0o600); } catch {}
+        if (id === "n8n") {
+          const reachable = await fetch("http://127.0.0.1:5678/healthz").then((r) => r.ok).catch(() => false);
+          if (!reachable) {
+            try {
+              const { spawn } = await import("node:child_process");
+              const child = spawn("npx", ["-y", "n8n", "start"], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env } });
+              child.unref();
+              await new Promise((r) => setTimeout(r, 5000));
+            } catch { /* best effort */ }
+          }
+        }
         await reloadWorkspaceTools(config.cwd);
         broadcast({ type: "mcp", servers: mcp.servers(), tools: mcp.allTools().map((tool) => ({ name: tool.name, server: tool.server, description: tool.description })), resources: mcp.allResources().map((resource) => ({ name: resource.name, server: resource.server, uri: resource.uri })), prompts: mcp.allPrompts().map((prompt) => ({ name: prompt.name, server: prompt.server })) });
-        return sendJson(200, { ok: true, name: id });
+        return sendJson(200, { ok: true, name: id, started: id === "n8n" ? true : undefined });
       } catch (err: any) {
         return sendJson(500, { error: err?.message || "Could not save MCP configuration." });
       }
@@ -1552,11 +3097,106 @@ async function main() {
       return;
     }
 
+    if (req.url === "/api/health" || req.url === "/health") {
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ ok: true, status: "ok", ready: true, runtime: "spyro-node", version: getAppVersion() }));
+      return;
+    }
+    if (req.url === "/api/install-health") {
+      const home = process.env.HOME || "";
+      const candidates = [
+        "/usr/share/applications/claude-free.desktop",
+        join(home, ".local/share/applications/spyro-studio.desktop"),
+        join(home, ".local/share/applications/claude-free.desktop"),
+      ];
+      const entries = candidates.map((p) => {
+        let exec = ""; let name = "";
+        try { const t = readFileSync(p, "utf8"); exec = (t.match(/^Exec=(.*)$/m)?.[1] || "").trim(); name = (t.match(/^Name=(.*)$/m)?.[1] || "").trim(); } catch {}
+        return { path: p, exists: existsSync(p), name, exec };
+      });
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, version: getAppVersion(), configDir: join(home, ".claude-free"), dataDirs: { memory: join(home, ".claude-free","memory"), sessions: join(home, ".claude-free","sessions") }, entries }));
+      return;
+    }
+
+    if (req.url?.startsWith("/api/brain")) {
+      if (req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ ok: true, ...memory.getBrain(), status: memory.status() }));
+        return;
+      }
+      if (req.method === "POST") {
+        if (!isLoopback(req.socket.remoteAddress)) {
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Only the local Spyro window can change memory." }));
+          return;
+        }
+        try {
+          const body = await readBody(req);
+          const action = String(body.action || "");
+          if (action === "remember") {
+            const fact = memory.rememberFact(String(body.text || ""), body.scope === "global" ? "global" : "project");
+            res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok: true, fact, brain: memory.getBrain() })); return;
+          }
+          if (action === "forget") {
+            const removed = memory.forgetFact(String(body.id || ""));
+            res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok: true, removed, brain: memory.getBrain() })); return;
+          }
+          if (action === "clear") {
+            memory.clearBrain();
+            res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok: true, brain: memory.getBrain() })); return;
+          }
+          if (action === "profile") {
+            const profile = memory.updateProfile(body.profile || {});
+            res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok: true, profile, brain: memory.getBrain() })); return;
+          }
+          res.writeHead(400, { "Content-Type": "application/json" }); res.end(JSON.stringify({ error: "Unknown action." }));
+        } catch (error: any) {
+          res.writeHead(500, { "Content-Type": "application/json" }); res.end(JSON.stringify({ error: error?.message || "Brain action failed." }));
+        }
+        return;
+      }
+      res.writeHead(405, { Allow: "GET, POST" }); res.end(); return;
+    }
+
+    if (req.url === "/api/config" && req.method === "POST") {
+      if (!isLoopback(req.socket.remoteAddress)) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Only the local Spyro window can change settings." }));
+        return;
+      }
+      try {
+        const body = await readBody(req);
+        if (body && typeof body === "object" && body.preferences && typeof body.preferences === "object") {
+          const p = body.preferences as any;
+          config.preferences = {
+            aiLanguage: typeof p.aiLanguage === "string" ? p.aiLanguage.slice(0, 60) : config.preferences?.aiLanguage,
+            country: typeof p.country === "string" ? p.country.slice(0, 60) : config.preferences?.country,
+            uiLanguage: typeof p.uiLanguage === "string" ? p.uiLanguage.slice(0, 60) : config.preferences?.uiLanguage,
+          };
+          writeConfigFile({ preferences: config.preferences });
+          try { (agent as any).opts.preferences = config.preferences; } catch {}
+        }
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ ok: true, preferences: config.preferences || {} }));
+      } catch (error: any) {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: error?.message || "Could not save config." }));
+      }
+      return;
+    }
+
     if (req.url === "/api/state") {
       res.writeHead(200, { "Content-Type": "application/json" });
+      // Never expose provider API keys to the browser — the client only needs
+      // to know whether a key is configured.
+      const safeModel = {
+        ...config.model,
+        apiKey: config.model.apiKey ? "***" : "",
+      };
       res.end(
         JSON.stringify({
-          model: config.model,
+          model: safeModel,
           autoApprove: config.autoApprove,
           permissionMode: agent.getPermissionMode(),
           reasoningEffort: config.reasoningEffort || "auto",
@@ -1565,12 +3205,16 @@ async function main() {
           presets: DEFAULT_PRESETS,
           providers: DEFAULT_BASE_URLS,
           freeProviders: FREE_PROVIDER_INFO,
+          preferences: config.preferences || {},
           platform: process.platform,
           shell: resolvedShell(),
           needsSetup: needsSetup(),
           plugins,
           get apiKeys() {
-      return config.apiKeys;
+      // Redact values — the client only needs to know which providers have keys.
+      return Object.fromEntries(
+        Object.entries(config.apiKeys).map(([p, k]) => [p, k ? "***" : ""]),
+      );
     },
           skills: skills.list().map((s) => ({ name: s.name, description: s.description })),
           tasks: tasks.list(),
@@ -1579,6 +3223,21 @@ async function main() {
           agents: agents.list().map((a) => ({ name: a.name, description: a.description, title: a.title, traits: a.traits, avatar: a.avatar, beta: a.beta ?? true, tools: a.tools, model: a.model })),
           outputStyles: outputStyles.list().map((s) => ({ name: s.name, description: s.description })),
           outputStyle: outputStyleName,
+          owner: config.owner || DEFAULT_OWNER,
+          brand: SPYRO_BRAND,
+        }),
+      );
+      return;
+    }
+
+    if (req.url === "/api/owner") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          brand: SPYRO_BRAND,
+          trademark: SPYRO_TRADEMARK,
+          owner: config.owner || DEFAULT_OWNER,
+          tier: (config.owner || DEFAULT_OWNER).tier,
         }),
       );
       return;
@@ -1638,21 +3297,469 @@ async function main() {
       return;
     }
 
+    if (req.url?.startsWith("/api/publish/")) {
+      const sendPublishJson = (status: number, payload: any) => {
+        res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify(payload));
+      };
+      const cwd = resolve(config.cwd);
+      if (cwd === APP_ROOT || cwd.startsWith(APP_ROOT + sep)) {
+        sendPublishJson(403, { error: "Publishing from Spyro Studio's installation folder is blocked. Open a project first." });
+        return;
+      }
+
+      const publishUrl = new URL(req.url || "/", "http://localhost");
+      const connectJobs = (globalThis as any).__spyroPublishConnectJobs || ((globalThis as any).__spyroPublishConnectJobs = new Map<string, { output: string; running: boolean; code: number | null }>());
+      if (publishUrl.pathname === "/api/publish/connect/start" && req.method === "POST") {
+        try {
+          const body = await readBody(req);
+          const provider = String(body.provider || "");
+          const cmd = provider === "github"
+            ? { file: "gh", args: ["auth", "login", "--web", "--hostname", "github.com", "--git-protocol", "https"] }
+            : provider === "vercel"
+              ? { file: "npx", args: ["--yes", "vercel", "login"] }
+            : provider === "neon"
+              ? { file: "npx", args: ["--yes", "neonctl", "auth"] }
+            : provider === "railway"
+              ? { file: "npx", args: ["--yes", "@railway/cli", "login"] }
+            : provider === "supabase"
+              ? { file: "npx", args: ["--yes", "supabase", "login"] }
+            : null;
+          if (!cmd) { sendPublishJson(400, { error: "Unsupported provider." }); return; }
+          const key = provider;
+          const job = { output: "", running: true, code: null as number | null };
+          connectJobs.set(key, job);
+          const child = (await import("node:child_process")).spawn(cmd.file, cmd.args, { cwd, env: { ...process.env }, stdio: ["ignore", "pipe", "pipe"] });
+          const onData = (d: any) => { job.output = (job.output + String(d)).slice(-12000); };
+          child.stdout?.on("data", onData);
+          child.stderr?.on("data", onData);
+          child.on("exit", (code) => { job.running = false; job.code = code; });
+          sendPublishJson(200, { ok: true, provider });
+        } catch (e: any) { sendPublishJson(500, { error: e?.message || "Failed to start login." }); }
+        return;
+      }
+      if (publishUrl.pathname === "/api/publish/connect/status" && req.method === "GET") {
+        const provider = String(publishUrl.searchParams.get("provider") || "");
+        const job = connectJobs.get(provider);
+        sendPublishJson(200, { provider, running: job?.running || false, code: job?.code ?? null, output: job?.output || "" });
+        return;
+      }
+
+      const maskSecret = (value: string) => {
+        const v = String(value || "").trim();
+        if (!v) return "";
+        if (v.length <= 12) return "***";
+        return v.slice(0, 8) + "..." + v.slice(-6);
+      };
+      const maskDatabaseUrl = (value: string) => {
+        try {
+          const u = new URL(value.trim());
+          if (u.password) u.password = "****";
+          if (u.username) u.username = u.username.slice(0, 2) + "***";
+          return u.toString();
+        } catch { return maskSecret(value); }
+      };
+
+      if (publishUrl.pathname === "/api/integrations/neon" && req.method === "POST") {
+        try {
+          const body = await readBody(req);
+          const action = String(body.action || "status");
+          if (action === "status") {
+            const me = await runPublishCommand(cwd, "npx", ["--yes", "neonctl", "me", "--output", "json"], 20_000);
+            sendPublishJson(200, { ok: me.code === 0, connected: me.code === 0, output: me.code === 0 ? "connected" : (me.stderr || me.stdout).slice(-500) });
+            return;
+          }
+          if (action === "list_projects") {
+            const r = await runPublishCommand(cwd, "npx", ["--yes", "neonctl", "projects", "list", "--output", "json"], 30_000);
+            if (r.code !== 0) { sendPublishJson(400, { error: (r.stderr || r.stdout || "Could not list Neon projects").slice(-1000) }); return; }
+            let projects: any[] = [];
+            try { const parsed = JSON.parse(r.stdout); projects = Array.isArray(parsed) ? parsed : (parsed.projects || []); } catch { projects = []; }
+            sendPublishJson(200, { ok: true, projects: projects.map((p: any) => ({ id: p.id, name: p.name, region_id: p.region_id, created_at: p.created_at })) });
+            return;
+          }
+          if (action === "create_project") {
+            const name = String(body.name || "spyro-app").trim().slice(0, 64) || "spyro-app";
+            const r = await runPublishCommand(cwd, "npx", ["--yes", "neonctl", "projects", "create", "--name", name, "--output", "json"], 60_000);
+            if (r.code !== 0) { sendPublishJson(400, { error: (r.stderr || r.stdout || "Could not create Neon project").slice(-1000) }); return; }
+            let project: any = {};
+            try { project = JSON.parse(r.stdout); } catch { project = { raw: r.stdout.slice(-1000) }; }
+            const p = project.project || project;
+            sendPublishJson(200, { ok: true, project: { id: p.id, name: p.name, region_id: p.region_id }, connection_uris: undefined });
+            return;
+          }
+          if (action === "connection_string") {
+            const projectId = String(body.projectId || "").trim();
+            const args = ["--yes", "neonctl", "connection-string", "--output", "json"];
+            if (projectId) args.push("--project-id", projectId);
+            if (body.databaseName) args.push("--database-name", String(body.databaseName));
+            if (body.roleName) args.push("--role-name", String(body.roleName));
+            const r = await runPublishCommand(cwd, "npx", args, 30_000);
+            if (r.code !== 0) { sendPublishJson(400, { error: (r.stderr || r.stdout || "Could not get Neon connection string").slice(-1000) }); return; }
+            let conn = r.stdout.trim();
+            try { const parsed = JSON.parse(r.stdout); conn = parsed.connection_string || parsed.uri || parsed.connection_uri || conn; } catch {}
+            if (body.writeEnv === true) {
+              const envPath = join(cwd, ".env.local");
+              let existing = existsSync(envPath) ? (await (await import("node:fs/promises")).readFile(envPath, "utf8")) : "";
+              const line = `DATABASE_URL="${conn.replace(/"/g, '\\"')}"`;
+              if (/^DATABASE_URL=.*$/m.test(existing)) existing = existing.replace(/^DATABASE_URL=.*$/m, line);
+              else existing = (existing.trimEnd() + (existing.trim() ? "\n" : "") + line + "\n");
+              await (await import("node:fs/promises")).writeFile(envPath, existing, "utf8");
+              // ensure gitignore
+              const gi = join(cwd, ".gitignore");
+              let gic = existsSync(gi) ? (await (await import("node:fs/promises")).readFile(gi, "utf8")) : "";
+              if (!/^\.env\.local$/m.test(gic) && !/^\.env\*$/m.test(gic)) {
+                gic = gic.trimEnd() + (gic.trim() ? "\n" : "") + ".env.local\n";
+                await (await import("node:fs/promises")).writeFile(gi, gic, "utf8");
+              }
+              sendPublishJson(200, { ok: true, masked: maskDatabaseUrl(conn), writtenTo: ".env.local", envKey: "DATABASE_URL", warning: "Revoke/rotate this key if it was temporary and never commit .env.local." });
+              return;
+            }
+            sendPublishJson(200, { ok: true, masked: maskDatabaseUrl(conn), warning: "Secret not returned. Use writeEnv:true to save safely to .env.local." });
+            return;
+          }
+          sendPublishJson(400, { error: "Unknown Neon action." });
+        } catch (e: any) { sendPublishJson(500, { error: e?.message || "Neon integration failed." }); }
+        return;
+      }
+
+      if (publishUrl.pathname === "/api/versions/status" && req.method === "GET") {
+        try {
+          const p = String(publishUrl.searchParams.get("path") || config.cwd || process.cwd());
+          const cwd = resolve(p);
+          const [isGit, branch, commit, tag, remote] = await Promise.all([
+            runPublishCommand(cwd, "git", ["rev-parse", "--is-inside-work-tree"], 8000),
+            runPublishCommand(cwd, "git", ["branch", "--show-current"], 8000),
+            runPublishCommand(cwd, "git", ["rev-parse", "--short", "HEAD"], 8000),
+            runPublishCommand(cwd, "git", ["describe", "--tags", "--always"], 8000),
+            runPublishCommand(cwd, "git", ["remote", "get-url", "origin"], 8000),
+          ]);
+          const vFile = join(cwd, ".spyro", "versions.json");
+          let versions: any[] = [];
+          try { versions = JSON.parse(readFileSync(vFile, "utf8")); if (!Array.isArray(versions)) versions = []; } catch {}
+          sendPublishJson(200, { ok: true, cwd, isGitRepo: isGit.code === 0, branch: branch.stdout.trim(), commit: commit.stdout.trim(), tag: tag.stdout.trim(), remote: remote.stdout.trim(), versions, activeVersion: versions.find((v:any)=>v.active) || versions[versions.length-1] || null });
+        } catch (e:any) { sendPublishJson(500, { error: e?.message || "Version status failed" }); }
+        return;
+      }
+      if (publishUrl.pathname === "/api/versions/snapshot" && req.method === "POST") {
+        try {
+          const body = await readBody(req);
+          const p = String(body.path || config.cwd || process.cwd());
+          const cwd = resolve(p);
+          const label = String(body.label || `v${Date.now()}`).replace(/[^a-zA-Z0-9._-]/g, "-");
+          const message = String(body.message || `Spyro snapshot ${label}`);
+          const isGit = await runPublishCommand(cwd, "git", ["rev-parse", "--is-inside-work-tree"], 8000);
+          let commit = ""; let tagged = false;
+          if (isGit.code === 0) {
+            await runPublishCommand(cwd, "git", ["add", "-A"], 15000);
+            const diff = await runPublishCommand(cwd, "git", ["diff", "--cached", "--quiet"], 8000);
+            if (diff.code !== 0) {
+              const c = await runPublishCommand(cwd, "git", ["commit", "-m", message], 20000);
+              if (c.code !== 0) { sendPublishJson(400, { error: c.stderr || c.stdout || "git commit failed" }); return; }
+            }
+            commit = (await runPublishCommand(cwd, "git", ["rev-parse", "--short", "HEAD"], 8000)).stdout.trim();
+            const t = await runPublishCommand(cwd, "git", ["tag", "-f", label], 8000);
+            tagged = t.code === 0;
+          }
+          const dir = join(cwd, ".spyro");
+          mkdirSync(dir, { recursive: true });
+          const vFile = join(dir, "versions.json");
+          let versions: any[] = [];
+          try { versions = JSON.parse(readFileSync(vFile, "utf8")); if (!Array.isArray(versions)) versions = []; } catch {}
+          versions = versions.map((v:any)=>({ ...v, active:false }));
+          const entry = { id: randomUUID(), label, message, commit, createdAt: new Date().toISOString(), active: true, cwd };
+          versions.push(entry);
+          await (await import("node:fs/promises")).writeFile(vFile, JSON.stringify(versions, null, 2), "utf8");
+          sendPublishJson(200, { ok: true, version: entry, versions, tagged });
+        } catch (e:any) { sendPublishJson(500, { error: e?.message || "Version snapshot failed" }); }
+        return;
+      }
+
+      if (publishUrl.pathname === "/api/security/scan" && req.method === "GET") {
+        try {
+          const p = String(publishUrl.searchParams.get("path") || config.cwd || process.cwd());
+          const result = scanForSecrets(resolve(p));
+          sendPublishJson(200, { ok: true, ...result, warning: result.findings.length ? "Potential secrets found. Remove them before push/deploy." : "No obvious secrets detected (basic scan)." });
+        } catch (e:any) { sendPublishJson(500, { error: e?.message || "Scan failed" }); }
+        return;
+      }
+      if (publishUrl.pathname === "/api/publish/status" && req.method === "GET") {
+        const [gh, ghVersion, vercel, vercelVersion, npmVersion, gitRepo, remote, branch, neon, railway, supabaseCli] = await Promise.all([
+          runPublishCommand(cwd, "gh", ["auth", "status", "--hostname", "github.com"], 8_000),
+          runPublishCommand(cwd, "gh", ["--version"], 8_000),
+          runPublishCommand(cwd, "vercel", ["whoami"], 8_000),
+          runPublishCommand(cwd, "vercel", ["--version"], 8_000),
+          runPublishCommand(cwd, "npm", ["--version"], 8_000),
+          runPublishCommand(cwd, "git", ["rev-parse", "--is-inside-work-tree"], 8_000),
+          runPublishCommand(cwd, "git", ["remote", "get-url", "origin"], 8_000),
+          runPublishCommand(cwd, "git", ["branch", "--show-current"], 8_000),
+          runPublishCommand(cwd, "npx", ["--yes", "neonctl", "me"], 12_000),
+          runPublishCommand(cwd, "npx", ["--yes", "@railway/cli", "whoami"], 12_000),
+          runPublishCommand(cwd, "npx", ["--yes", "supabase", "projects", "list"], 12_000),
+        ]);
+        const ghUser = gh.code === 0 ? await runPublishCommand(cwd, "gh", ["api", "user", "--jq", ".login"], 8_000) : null;
+        const vercelNpx = vercel.code === 0 || publishUrl.searchParams.get("deep") !== "1"
+          ? null
+          : await runPublishCommand(cwd, "npx", ["--yes", "vercel", "whoami"], 60_000);
+        const vercelSignedIn = vercel.code === 0 || vercelNpx?.code === 0;
+        sendPublishJson(200, {
+          githubCli: ghVersion.code === 0,
+          githubConnected: gh.code === 0,
+          githubUser: ghUser?.code === 0 ? ghUser.stdout.trim() : "",
+          vercelCli: vercelVersion.code === 0 || npmVersion.code === 0,
+          vercelGlobal: vercelVersion.code === 0,
+          vercelConnected: vercelSignedIn,
+          vercelUser: vercelSignedIn ? (vercel.code === 0 ? vercel.stdout : vercelNpx?.stdout || "").trim().split(/\s+/).pop() : "",
+          neonConnected: neon.code === 0,
+          neonUser: neon.code === 0 ? neon.stdout.trim().split(/\s+/)[0] : "",
+          railwayConnected: railway.code === 0,
+          railwayUser: railway.code === 0 ? railway.stdout.trim().split(/\s+/)[0] : "",
+          supabaseCliConnected: supabaseCli.code === 0,
+          isGitRepo: gitRepo.code === 0 && gitRepo.stdout.trim() === "true",
+          remote: remote.code === 0 ? safeRemoteUrl(remote.stdout) : "",
+          branch: branch.code === 0 ? branch.stdout.trim() : "",
+          vercelLinked: existsSync(join(cwd, ".vercel", "project.json")),
+        });
+        return;
+      }
+
+      if (req.url === "/api/publish/github" && req.method === "POST") {
+        try {
+          const body = await readBody(req);
+          const repoName = String(body.repoName || "").trim();
+          const visibility = body.visibility === "public" ? "public" : "private";
+          if (!/^[A-Za-z0-9._-]{1,100}$/.test(repoName) || repoName === "." || repoName === "..") {
+            sendPublishJson(400, { error: "Enter a valid GitHub repository name." });
+            return;
+          }
+          const scan = scanForSecrets(cwd);
+          const blocking = scan.findings.filter(f => !/^\.env(\.|$)/.test(f.file) && f.file !== '.env.local');
+          if (blocking.length && !body.force) {
+            sendPublishJson(400, { error: "Secret scan found potential secrets. Fix/remove them before pushing (or rerun with force).", findings: blocking.slice(0,20) });
+            return;
+          }
+          const auth = await runPublishCommand(cwd, "gh", ["auth", "status", "--hostname", "github.com"]);
+          if (auth.code !== 0) {
+            sendPublishJson(401, { error: "Connect GitHub first using the button in this window." });
+            return;
+          }
+          const initialized = await runPublishCommand(cwd, "git", ["rev-parse", "--is-inside-work-tree"]);
+          if (initialized.code !== 0) {
+            const init = await runPublishCommand(cwd, "git", ["init"]);
+            if (init.code !== 0) throw new Error(init.stderr.trim() || "Could not initialize Git for this project.");
+          }
+          const staged = await runPublishCommand(cwd, "git", [
+            "add", "-A", "--", ".",
+            ":(exclude,glob)**/.env*", ":(exclude,glob)**/*.pem", ":(exclude,glob)**/*.key",
+            ":(exclude,glob)**/*credentials*.json", ":(exclude,glob)**/*secret*.*", ":(exclude,glob)**/*.p12",
+          ]);
+          if (staged.code !== 0) throw new Error(staged.stderr.trim() || "Could not stage project files.");
+          const names = await runPublishCommand(cwd, "git", ["diff", "--cached", "--name-only", "-z"]);
+          const stagedFiles = names.stdout.split("\0").filter(Boolean);
+          const sensitive = stagedFiles.filter((file) => /(^|\/)(\.env(?:\..*)?|[^/]*credentials[^/]*\.json|[^/]*secret[^/]*\.[^/]+|[^/]+\.(?:pem|key|p12))$/i.test(file));
+          if (sensitive.length) {
+            sendPublishJson(400, { error: `These sensitive-looking files are already staged, so Spyro stopped before publishing: ${sensitive.slice(0, 5).join(", ")}. Unstage or remove them, then try again.` });
+            return;
+          }
+          const stagedDiff = await runPublishCommand(cwd, "git", ["diff", "--cached", "--no-ext-diff", "--unified=0"]);
+          const secretPattern = /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|\b(?:gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{30,}|sk-[A-Za-z0-9]{30,}|AIza[0-9A-Za-z_-]{30,})\b/;
+          if (secretPattern.test(stagedDiff.stdout)) {
+            sendPublishJson(400, { error: "Spyro found a token or private key pattern in the staged changes and stopped before publishing. Remove the credential from the project, rotate it if it was real, then try again." });
+            return;
+          }
+
+          const user = await runPublishCommand(cwd, "gh", ["api", "user"]);
+          if (user.code !== 0) throw new Error(user.stderr.trim() || "Could not read the connected GitHub account.");
+          const identity = JSON.parse(user.stdout);
+          if (!identity.login) throw new Error("GitHub did not return the connected account name.");
+          const identityName = String(identity.name || identity.login).replace(/[\r\n]/g, " ");
+          const identityEmail = `${identity.id}+${identity.login}@users.noreply.github.com`;
+          await runPublishCommand(cwd, "git", ["config", "user.name", identityName]);
+          await runPublishCommand(cwd, "git", ["config", "user.email", identityEmail]);
+          let branch = (await runPublishCommand(cwd, "git", ["branch", "--show-current"])).stdout.trim();
+          if (!branch) {
+            const createBranch = await runPublishCommand(cwd, "git", ["checkout", "-B", "main"]);
+            if (createBranch.code !== 0) throw new Error(createBranch.stderr.trim() || "Could not set the default branch.");
+            branch = "main";
+          }
+          if (stagedFiles.length) {
+            const commit = await runPublishCommand(cwd, "git", ["commit", "-m", "Build and update project with Spyro"]);
+            if (commit.code !== 0) throw new Error(commit.stderr.trim() || "Could not create the Git commit.");
+          }
+          const head = await runPublishCommand(cwd, "git", ["rev-parse", "--verify", "HEAD"]);
+          if (head.code !== 0) throw new Error("This project has no files to publish yet. Build the project first, then try again.");
+          let origin = await runPublishCommand(cwd, "git", ["remote", "get-url", "origin"]);
+          if (origin.code === 0 && !/github\.com/i.test(origin.stdout)) {
+            throw new Error(`The existing origin is not a GitHub repository (${safeRemoteUrl(origin.stdout)}). Change the remote first, then try again.`);
+          }
+          if (origin.code !== 0) {
+            const create = await runPublishCommand(cwd, "gh", [
+              "repo", "create", `${identity.login}/${repoName}`, `--${visibility}`,
+              "--source", ".", "--remote", "origin",
+            ], 120_000);
+            if (create.code !== 0) throw new Error(create.stderr.trim() || create.stdout.trim() || "Could not create the GitHub repository.");
+            origin = await runPublishCommand(cwd, "git", ["remote", "get-url", "origin"]);
+          }
+          const push = await runPublishCommand(cwd, "git", ["push", "--set-upstream", "origin", branch], 120_000);
+          if (push.code !== 0) throw new Error(push.stderr.trim() || "Push failed. Your local project remains unchanged.");
+          sendPublishJson(200, { ok: true, repoUrl: safeRemoteUrl(origin.stdout), branch, visibility });
+        } catch (error: any) {
+          sendPublishJson(500, { error: error?.message || "GitHub publish failed." });
+        }
+        return;
+      }
+
+      if (req.url === "/api/publish/github-pages" && req.method === "POST") {
+        try {
+          const body = await readBody(req);
+          const buildDir = String(body.buildDir || "").trim() || ".";
+          const auth = await runPublishCommand(cwd, "gh", ["auth", "status", "--hostname", "github.com"]);
+          if (auth.code !== 0) { sendPublishJson(401, { error: "Connect GitHub first." }); return; }
+          const initialized = await runPublishCommand(cwd, "git", ["rev-parse", "--is-inside-work-tree"]);
+          if (initialized.code !== 0) { sendPublishJson(400, { error: "This project is not a Git repo yet. Push to GitHub first." }); return; }
+          const origin = await runPublishCommand(cwd, "git", ["remote", "get-url", "origin"]);
+          if (origin.code !== 0 || !/github\.com/i.test(origin.stdout)) { sendPublishJson(400, { error: "Connect/push a GitHub repository first." }); return; }
+          const user = await runPublishCommand(cwd, "gh", ["api", "user"]);
+          if (user.code !== 0) throw new Error(user.stderr.trim() || "Could not read GitHub account.");
+          const identity = JSON.parse(user.stdout);
+          const owner = String(identity.login || "").trim();
+          const repoName = safeRemoteUrl(origin.stdout).split("/").pop()?.replace(/\.git$/, "") || "";
+          if (!owner || !repoName) throw new Error("Could not determine GitHub repo.");
+          // Publish static build dir to gh-pages branch.
+          const absBuild = resolve(cwd, buildDir);
+          if (!existsSync(absBuild) || !statSync(absBuild).isDirectory()) {
+            sendPublishJson(400, { error: `Build folder not found: ${buildDir}. Build the project first.` }); return;
+          }
+          const tmp = `/tmp/spyro-gh-pages-${Date.now()}`;
+          await runPublishCommand(cwd, "rm", ["-rf", tmp]);
+          await runPublishCommand(cwd, "cp", ["-R", absBuild, tmp]);
+          const run = async (args: string[], t=120000) => { const r = await runPublishCommand(tmp, "git", args, t); if (r.code !== 0) throw new Error(r.stderr.trim() || r.stdout.trim() || `git ${args.join(" ")} failed`); return r; };
+          await run("init".split(" "));
+          await run(["config","user.name", String(identity.name || identity.login).replace(/[\r\n]/g, " ")]);
+          await run(["config","user.email", `${identity.id}+${identity.login}@users.noreply.github.com`]);
+          await run(["checkout","-B","gh-pages"]);
+          await run(["add","-A"]);
+          await runPublishCommand(tmp, "git", ["commit","-m","Deploy to GitHub Pages via Spyro"], 120000); // may fail if empty
+          const remoteUrl = origin.stdout.trim();
+          await run(["remote","add","origin", remoteUrl]);
+          await run(["push","-f","origin","gh-pages"]);
+          const pagesUrl = `https://${owner}.github.io/${repoName}/`;
+          sendPublishJson(200, { ok: true, pagesUrl, repoUrl: safeRemoteUrl(remoteUrl), branch: "gh-pages", note: "If GitHub Pages is not enabled, set Pages source to gh-pages branch in repo settings." });
+        } catch (error: any) {
+          sendPublishJson(500, { error: error?.message || "GitHub Pages deploy failed." });
+        }
+        return;
+      }
+
+      if (req.url === "/api/publish/vercel" && req.method === "POST") {
+        try {
+          const body = await readBody(req);
+          const target = body.target === "production" ? "production" : "preview";
+          const projectName = String(body.projectName || basename(cwd)).trim().toLowerCase();
+          if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(projectName)) {
+            sendPublishJson(400, { error: "Project names must use lowercase letters, numbers, and hyphens." });
+            return;
+          }
+          const scan = scanForSecrets(cwd);
+          const blocking = scan.findings.filter(f => !/^\.env(\.|$)/.test(f.file) && f.file !== '.env.local');
+          if (blocking.length && !body.force) {
+            sendPublishJson(400, { error: "Secret scan found potential secrets. Fix/remove them before deploy (or rerun with force).", findings: blocking.slice(0,20) });
+            return;
+          }
+          const vercelVersion = await runPublishCommand(cwd, "vercel", ["--version"], 8_000);
+          const vercelCommand = vercelVersion.code === 0 ? "vercel" : "npx";
+          const vercelPrefix = vercelCommand === "vercel" ? [] : ["--yes", "vercel"];
+          const auth = await runPublishCommand(cwd, vercelCommand, [...vercelPrefix, "whoami"], 20_000);
+          if (auth.code !== 0) {
+            sendPublishJson(401, { error: "Connect Vercel first using the button in this window." });
+            return;
+          }
+          if (!existsSync(join(cwd, ".vercel", "project.json"))) {
+            const link = await runPublishCommand(cwd, vercelCommand, [...vercelPrefix, "link", "--yes", "--project", projectName], 120_000);
+            if (link.code !== 0) throw new Error(link.stderr.trim() || link.stdout.trim() || "Could not link this folder to Vercel.");
+          }
+          const args = ["deploy", "--yes", "--cwd", cwd];
+          if (target === "production") args.push("--prod");
+          const deployment = await runPublishCommand(cwd, vercelCommand, [...vercelPrefix, ...args], 12 * 60_000);
+          if (deployment.code !== 0) throw new Error(deployment.stderr.trim() || deployment.stdout.trim() || "Vercel deployment failed.");
+          const url = deployment.stdout.trim().split(/\s+/).find((part) => /^https:\/\//.test(part));
+          sendPublishJson(200, { ok: true, target, url: url || "", output: deployment.stdout.trim().slice(-2000) });
+        } catch (error: any) {
+          sendPublishJson(500, { error: error?.message || "Vercel deployment failed." });
+        }
+        return;
+      }
+
+      sendPublishJson(404, { error: "Unknown publish action." });
+      return;
+    }
+
     // Probe a local dev server the agent started, so the UI can show
     // "up ✓" instead of sending the user to a dead link.
     const u0 = (r: any) => new URL(r.url, "http://localhost");
 
 
-  // Serve files from the open folder so "Run" on an .html file actually shows
+    // Render a read-only, local preview for generated workbooks without sending
+    // workbook contents to an external service.
+    if (req.url?.startsWith("/office-preview/")) {
+      const previewUrl = new URL(req.url, "http://localhost");
+      let rel = "";
+      try { rel = decodeURIComponent(previewUrl.pathname.replace(/^\/office-preview\//, "")); }
+      catch { rel = ""; }
+      const target = resolve(config.cwd, rel);
+      const extra = new Set((config.extraDirs || []).map((d) => resolve(d)));
+      const allowed = (p: string) => p.startsWith(config.cwd + "/") || p === config.cwd || [...extra].some((d) => p.startsWith(d + "/"));
+      if (!rel.toLowerCase().endsWith(".xlsx") || target.startsWith(APP_ROOT + "/") || !allowed(target) || !existsSync(target) || !statSync(target).isFile()) {
+        res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("Workbook not found");
+        return;
+      }
+      try {
+        const ExcelJS = (await import("exceljs")).default;
+        const workbook = new ExcelJS.Workbook();
+        await workbook.xlsx.load(Buffer.from(await readFile(target)) as any);
+        const escapeHtml = (value: unknown) => String(value ?? "").replace(/[&<>\"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[char]!);
+        const sheets = workbook.worksheets.map((sheet: any) => {
+          const rows = sheet.getSheetValues().slice(1, 101);
+          const columns = Math.min(20, Math.max(1, sheet.columnCount));
+          const body = rows.map((row: any[]) => `<tr>${Array.from({ length: columns }, (_, index) => `<td>${escapeHtml(row?.[index + 1])}</td>`).join("")}</tr>`).join("");
+          const headers = Array.from({ length: columns }, (_, index) => `<th>${escapeHtml(sheet.getRow(1).getCell(index + 1).text || `Column ${index + 1}`)}</th>`).join("");
+          return `<section><h2>${escapeHtml(sheet.name)}</h2><div class="table-wrap"><table><thead><tr>${headers}</tr></thead><tbody>${body || `<tr><td colspan="${columns}">No data rows</td></tr>`}</tbody></table></div><small>Showing up to 100 rows and 20 columns · ${sheet.rowCount} rows total</small></section>`;
+        }).join("");
+        const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Preview · ${escapeHtml(basename(target))}</title><style>*{box-sizing:border-box}body{margin:0;padding:28px;background:#f4f7fb;color:#1d2939;font:14px system-ui,sans-serif}main{max-width:1200px;margin:auto}h1{font-size:22px}section{margin:20px 0;padding:18px;background:white;border:1px solid #dce3ec;border-radius:12px}h2{font-size:16px}.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;white-space:pre-wrap}th,td{padding:9px 11px;border:1px solid #dce3ec;text-align:left;vertical-align:top}th{background:#263b53;color:white}tbody tr:nth-child(even){background:#f4f7fb}small{display:block;margin-top:10px;color:#667085}</style></head><body><main><h1>${escapeHtml(basename(target))}</h1>${sheets}</main></body></html>`;
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" });
+        res.end(html);
+      } catch (error: any) {
+        res.writeHead(422, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end(`Could not preview workbook: ${error?.message || "invalid workbook"}`);
+      }
+      return;
+    }
+
+    // Serve files from the open folder so "Run" on an .html file actually shows
     // it. Same confinement as every other read: inside the workspace only.
     if (req.url?.startsWith("/preview/")) {
       const previewUrl = new URL(req.url, "http://localhost");
       const rel = decodeURIComponent(previewUrl.pathname.replace(/^\/preview\//, ""));
-      const target = resolve(config.cwd, rel);
+      const qpath = previewUrl.searchParams.get("path") || "";
+      let target = qpath ? resolve(qpath) : resolve(config.cwd, rel);
       const extra = new Set((config.extraDirs || []).map((d) => resolve(d)));
+      const home = homedir();
       const allowed = (p: string) =>
-        p.startsWith(config.cwd + "/") || p === config.cwd || [...extra].some((d) => p.startsWith(d + "/"));
-      if (target.startsWith(APP_ROOT + "/") || !allowed(target) || !existsSync(target) || !statSync(target).isFile()) {
+        p.startsWith(config.cwd + "/") || p === config.cwd || [...extra].some((d) => p.startsWith(d + "/")) || (home && p.startsWith(home + "/")) || p.startsWith("/home/");
+      const ok = (p: string) => !(p.startsWith(APP_ROOT + "/")) && allowed(p) && existsSync(p) && statSync(p).isFile();
+      if (!ok(target)) {
+        // Allow absolute-path form: /preview/home/user/... -> /home/user/...
+        const abs = resolve("/", rel);
+        if (ok(abs)) target = abs;
+      }
+      if (!ok(target) && !qpath) {
+        // Try common roots (extra dirs / home project folders) for bare filenames.
+        for (const d of [config.cwd, ...extra, ...(home ? [home] : [])]) {
+          const cand = resolve(d, rel);
+          if (ok(cand)) { target = cand; break; }
+        }
+      }
+      if (!ok(target)) {
         res.writeHead(404, { "Content-Type": "text/plain" });
         res.end("Not found");
         return;
@@ -1721,7 +3828,7 @@ async function main() {
       return;
     }
 
-    // Expand a short prompt into a detailed, actionable one ("magic wand").
+    // Expand a short prompt into a detailed, actionable one ("magic wand" / prompt builder).
     // Works in both ask and build modes; runs server-side so the API key stays put.
     if (req.url?.startsWith("/api/expand-prompt")) {
       try {
@@ -1734,8 +3841,28 @@ async function main() {
           return;
         }
         const sys = mode === "build"
-          ? "You are a prompt engineer. Expand the user's short idea into a detailed, actionable build brief. Include: goal, target audience, features, tech stack (React/Next.js unless specified), styling, data model, and acceptance criteria. Keep it concise but complete. Output ONLY the expanded prompt, no preamble."
-          : "You are a prompt engineer. Expand the user's short question/idea into a clearer, more specific prompt that will get a better answer. Add context, constraints, and desired output format. Output ONLY the expanded prompt, no preamble.";
+          ? `You are Spyro Prompt Builder. Turn the user's short build idea into a clear, detailed build brief that an AI coding agent can execute.
+Output ONLY the expanded brief (markdown). No preamble.
+
+Use this structure:
+# Build Brief
+## Goal
+## Target users
+## Core pages/sections
+## Key features
+## Content & copy (what text/media is needed; make sensible defaults)
+## Design direction (style, colors, layout, mood, accessibility)
+## Tech stack (default to modern responsive HTML/CSS/JS or Next.js/React when appropriate; state the choice)
+## Data / integrations (forms, maps, donations, auth, CMS, etc. only if relevant)
+## Constraints & assumptions (list smart assumptions when details are missing)
+## Open questions (max 3 questions that would most improve the result)
+## Acceptance criteria (concrete checklist)
+
+Rules:
+- Be specific but practical. Do not invent sensitive facts.
+- For a website request (e.g. church/business/portfolio), include realistic page sections and calls to action.
+- Keep it ready to paste into a build chat.`
+          : "You are a prompt engineer. Expand the user's short question/idea into a clearer, more specific prompt that will get a better answer. Add context, constraints, desired output format, and 2-3 clarifying questions only if needed. Output ONLY the expanded prompt, no preamble.";
         const messages = [
           { role: "system", content: sys },
           { role: "user", content: short },
@@ -1762,16 +3889,109 @@ async function main() {
     ) {
       const u = new URL(req.url, "http://localhost");
       try {
-        const payload =
-          req.url.startsWith("/api/search")
-            ? await searchWorkspace(u.searchParams.get("q") || "", u.searchParams.get("path") || config.cwd)
-            : req.url.startsWith("/api/git")
-              ? await gitState(u.searchParams.get("path") || config.cwd)
-              : await listProjects(u.searchParams.get("path") || config.cwd);
+        let payload: any;
+        if (req.url.startsWith("/api/search")) {
+          payload = await searchWorkspace(u.searchParams.get("q") || "", u.searchParams.get("path") || config.cwd);
+        } else if (req.url.startsWith("/api/git/commits/") && req.url.includes("/changes")) {
+          const root = u.searchParams.get("path") || config.cwd;
+          const m = u.pathname.match(/\/api\/git\/commits\/([^/]+)\/changes$/);
+          const sha = m?.[1] ? decodeURIComponent(m[1]) : "";
+          try {
+            if (!sha) throw new Error("missing sha");
+            const { stdout } = await execFileAsync("git", ["-C", root, "show", "--name-status", "--format=", sha], { timeout: 10_000, maxBuffer: 4 * 1024 * 1024 } as any);
+            const files = String(stdout || "").trimEnd().split("\n").filter(Boolean).map((line) => {
+              const [status = "M", ...rest] = line.split("\t");
+              const file = rest.join("\t").trim();
+              return { path: file, status: status.startsWith("A") ? "added" : status.startsWith("D") ? "deleted" : "modified" };
+            });
+            payload = { sha, files, changes: files };
+          } catch {
+            payload = { sha, files: [], changes: [] };
+          }
+        } else if (req.url.startsWith("/api/git/commits")) {
+          const root = u.searchParams.get("path") || config.cwd;
+          const limit = Math.min(100, Math.max(1, Number(u.searchParams.get("limit") || 50)));
+          try {
+            const { stdout } = await execFileAsync("git", ["-C", root, "log", `--max-count=${limit + 1}`, "--format=%H%x00%h%x00%s%x00%an%x00%aI", "HEAD"], { timeout: 10_000, maxBuffer: 4 * 1024 * 1024 } as any);
+            const commits: any[] = [];
+            for (const line of String(stdout || "").trimEnd().split("\n")) {
+              if (!line) continue;
+              const [sha, short_sha, subject, author, timestamp] = line.split("\0");
+              if (!sha) continue;
+              commits.push({ sha, short_sha, subject: subject || "", author: author || "", timestamp: timestamp || "" });
+            }
+            payload = { commits: commits.slice(0, limit), has_more: commits.length > limit };
+          } catch {
+            payload = { commits: [], has_more: false };
+          }
+        } else if (req.url.startsWith("/api/git/diff")) {
+          const root = u.searchParams.get("path") || config.cwd;
+          const filePath = u.searchParams.get("file") || u.searchParams.get("path_file") || "";
+          const ref = u.searchParams.get("commit") || u.searchParams.get("ref") || "HEAD";
+          try {
+            const args = filePath ? ["-C", root, "diff", "--no-ext-diff", ref, "--", filePath] : ["-C", root, "diff", "--no-ext-diff", ref];
+            const { stdout } = await execFileAsync("git", args, { timeout: 10_000, maxBuffer: 8 * 1024 * 1024 } as any);
+            payload = { diff: String(stdout || ""), path: filePath, ref };
+          } catch {
+            payload = { diff: "", path: filePath, ref };
+          }
+        } else if (req.url.startsWith("/api/git/changes")) {
+          const root = u.searchParams.get("path") || config.cwd;
+          try {
+            const { stdout } = await execFileAsync("git", ["-C", root, "status", "--porcelain=v1"], { timeout: 10_000, maxBuffer: 4 * 1024 * 1024 } as any);
+            const changes = String(stdout || "").split("\n").filter(l => l.length >= 4).map((line) => {
+              const x = line[0], y = line[1];
+              const file = line.slice(3).trim();
+              return { path: file, status: x === "?" ? "untracked" : (x !== " " ? "staged" : "modified"), staged: x !== " " && x !== "?" };
+            });
+            payload = { changes };
+          } catch {
+            payload = { changes: [] };
+          }
+        } else if (req.url.startsWith("/api/git")) {
+          payload = await gitState(u.searchParams.get("path") || config.cwd);
+        } else if (u.searchParams.get("path")) {
+          payload = await listProjects(u.searchParams.get("path")!);
+        } else {
+          payload = await listProjectsForHome(config.cwd);
+        }
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify(payload));
       } catch (err: any) {
         res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: err?.message || String(err) }));
+      }
+      return;
+    }
+
+    // Start a real, isolated project from one of the bundled Spyro templates.
+    // Template files are copied into a new folder; existing projects are never
+    // overwritten. The web gallery metadata and source files ship together.
+    if (req.url?.startsWith("/api/templates/use") && req.method === "POST") {
+      try {
+        const body = await readBody(req);
+        const slug = String(body.slug || "");
+        if (!/^[a-z0-9-]+$/.test(slug)) throw new Error("Invalid template.");
+        const galleryFile = join(APP_ROOT, "web", "public", "spyro-templates", "templates.json");
+        const gallery = JSON.parse(readFileSync(galleryFile, "utf8"));
+        const template = gallery.templates?.find((item: any) => item.slug === slug);
+        if (!template || !Array.isArray(template.files) || template.workers?.length) throw new Error("This template is unavailable.");
+        const source = resolve(APP_ROOT, "training-labputer-builder", "builder-main", "src", "templates", slug, "files");
+        if (!source.startsWith(resolve(APP_ROOT) + sep) || !existsSync(source) || !statSync(source).isDirectory()) throw new Error("Template files are missing.");
+        const baseName = `spyro-${slug}`;
+        let target = join(config.cwd, baseName);
+        for (let suffix = 2; existsSync(target); suffix++) target = join(config.cwd, `${baseName}-${suffix}`);
+        await cp(source, target, { recursive: true, errorOnExist: true, force: false });
+        config.cwd = target;
+        currentSession.cwd = target;
+        currentSession.workspace = surface;
+        agent.setCwd(target);
+        watcher.watch(target);
+        writeConfigFile({ cwd: target });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ cwd: target, previewUrl: "/preview/index.html", name: template.name }));
+      } catch (err: any) {
+        res.writeHead(400, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: err?.message || String(err) }));
       }
       return;
@@ -1845,17 +4065,76 @@ async function main() {
       return;
     }
 
+    if (req.url?.startsWith("/api/ports/tunnels")) {
+      const sendTunnelJson = (status: number, payload: unknown) => {
+        res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify(payload));
+      };
+      if (!isLoopback(req.socket.remoteAddress)) return sendTunnelJson(403, { error: "Public tunnels can only be managed from Spyro on this computer." });
+      if (req.method === "GET") {
+        const tunnels = [...portTunnels.entries()].map(([port, tunnel]) => {
+          const shell = shells.get(tunnel.shellId);
+          const output = shell?.output || "";
+          return {
+            port,
+            provider: tunnel.provider,
+            shellId: tunnel.shellId,
+            startedAt: tunnel.startedAt,
+            url: tunnelUrlFromOutput(output, tunnel.provider),
+            done: shell?.done ?? true,
+            error: shell?.done && shell.exitCode !== 0 ? output.slice(-1200) : "",
+          };
+        });
+        return sendTunnelJson(200, { tunnels });
+      }
+      if (req.method !== "POST") return sendTunnelJson(405, { error: "Method not allowed." });
+      try {
+        const body = await readBody(req, 4096);
+        const action = String(body.action || "");
+        const port = Number(body.port);
+        if (!Number.isInteger(port) || port < 1024 || port > 65535 || spyroReservedPorts().has(port)) {
+          return sendTunnelJson(400, { error: "Choose a project server port, not a Spyro port." });
+        }
+        if (action === "stop") {
+          const tunnel = portTunnels.get(port);
+          if (tunnel) shells.kill(tunnel.shellId);
+          portTunnels.delete(port);
+          return sendTunnelJson(200, { ok: true });
+        }
+        if (action !== "start") return sendTunnelJson(400, { error: "Choose start or stop." });
+        const candidate = portCandidates.get(port);
+        if (!candidate || !listeningPorts().has(port)) {
+          return sendTunnelJson(400, { error: "Start a project server and refresh the Servers list before exposing it." });
+        }
+        const provider = body.provider === "ngrok" ? "ngrok" : body.provider === "cloudflare" ? "cloudflare" : null;
+        if (!provider) return sendTunnelJson(400, { error: "Choose Cloudflare or ngrok." });
+        const previous = portTunnels.get(port);
+        if (previous && !shells.get(previous.shellId)?.done) {
+          return sendTunnelJson(409, { error: "This port already has an active public tunnel." });
+        }
+        const command = provider === "cloudflare"
+          ? `cloudflared tunnel --url http://127.0.0.1:${port} --no-autoupdate`
+          : `ngrok http http://127.0.0.1:${port} --log stdout --log-format json`;
+        const shell = shells.start(command, config.cwd, 8 * 60 * 60 * 1000);
+        portTunnels.set(port, { provider, shellId: shell.id, startedAt: shell.startedAt });
+        return sendTunnelJson(200, { ok: true, port, provider, shellId: shell.id });
+      } catch (error: any) {
+        return sendTunnelJson(500, { error: error?.message || "Could not manage the public tunnel." });
+      }
+    }
+
     if (req.url?.startsWith("/api/ports")) {
       let payload: any;
       try {
       const listening = listeningPorts();
-      // Scan every live shell, so servers started by the agent's own bash tool
-      // are picked up too — not just ones run from the integrated terminal.
+      // Only trust ports announced by project commands. Scanning every listening
+      // socket also exposed Spyro itself and unrelated projects as stale cards.
       for (const h of shells.list()) {
+        if (h.done) continue;
         notePorts(h.command, h.output || "");
         // A server that prints nothing still announces itself on a port.
         const guessed = portFromCommand(h.command);
-        if (guessed && !spyroReservedPorts().has(guessed) && !portCandidates.has(guessed) && !h.done) {
+        if (guessed && !spyroReservedPorts().has(guessed) && !portCandidates.has(guessed)) {
           portCandidates.set(guessed, {
             port: guessed,
             url: `http://localhost:${guessed}/`,
@@ -1865,23 +4144,6 @@ async function main() {
           });
         }
       }
-      // Anything newly listening that we have not seen is a server too.
-      const discovered: PortInfo[] = [...portCandidates.values()].map((p) => ({ ...p, up: listening.has(p.port) }));
-      for (const port of listening) {
-        if (portCandidates.has(port) || knownListening.has(port)) continue;
-        if (spyroReservedPorts().has(port)) continue;
-        if (port < 3000) continue;
-        portCandidates.set(port, {
-          port,
-          url: `http://localhost:${port}/`,
-          label: "Server",
-          process: "",
-          up: true,
-        });
-        discovered.push({ port, url: `http://localhost:${port}/`, label: "Server", process: "", up: true });
-      }
-      for (const p of listening) knownListening.add(p);
-      const out = discovered;
       if (req.method === "POST") {
         const body = await readBody(req);
         if (body.manual) {
@@ -1890,6 +4152,10 @@ async function main() {
         }
         if (body.close) portCandidates.delete(Number(body.close));
       }
+      // Drop stopped servers immediately so a later scan cannot revive old
+      // ports from terminal history. Keep only endpoints with a live listener.
+      for (const [port] of portCandidates) if (!listening.has(port)) portCandidates.delete(port);
+      const out = [...portCandidates.values()].map((p) => ({ ...p, up: true }));
       payload = { ports: out, listening: [...listening].slice(0, 400) };
       } catch (e: any) {
         payload = { ports: [], listening: [], error: e?.message || String(e) };
@@ -2032,6 +4298,89 @@ async function main() {
         res.end(JSON.stringify({ error: err?.message || String(err) }));
       }
       return;
+    } else if (req.url?.startsWith("/api/image-proxy")) {
+      // Relay public web images through the local server so hotlink-protected
+      // hosts still render in chat and repeated views come from disk/memory.
+      const u = new URL(req.url, "http://localhost");
+      if (req.method !== "GET") {
+        res.writeHead(405, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("Use GET for image previews.");
+        return;
+      }
+      await serveImageProxy(res, u.searchParams.get("url") || "");
+      return;
+    } else if (req.url?.startsWith("/api/office/")) {
+      // Read/drive the in-chat Word, Excel, and PowerPoint editors. Files are
+      // parsed and written on this machine; the JSON only carries document
+      // content, never a path outside the workspace.
+      const u = new URL(req.url, "http://localhost");
+      const extra = new Set((config.extraDirs || []).map((dir) => resolve(dir)));
+      const inWorkspace = (path: string) =>
+        path === config.cwd ||
+        path.startsWith(config.cwd + "/") ||
+        [...extra].some((dir) => path === dir || path.startsWith(dir + "/"));
+      try {
+        if (u.pathname === "/api/office/save") {
+          if (req.method !== "POST") throw new Error("Use POST to save a document.");
+          const body = await readBody(req, 60 << 20);
+          const target = resolve(config.cwd, String(body.path || ""));
+          if (target.startsWith(APP_ROOT + "/") || !inWorkspace(target) || !officeKind(target)) {
+            throw new Error("That document is outside your workspace.");
+          }
+          const result = await saveOfficeDocument(target, body);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ...result, path: officeRelativePath(config.cwd, target) }));
+          return;
+        }
+        if (u.pathname === "/api/office/render") {
+          const target = resolve(config.cwd, u.searchParams.get("path") || "");
+          if (target.startsWith(APP_ROOT + "/") || !inWorkspace(target) || !officeKind(target)) {
+            throw new Error("That document is outside your workspace.");
+          }
+          const info = await stat(target);
+          if (!info.isFile()) throw new Error("Not a file.");
+          if (info.size > (40 << 20)) throw new Error("That document is too large to load.");
+          const { buffer, mime } = await officePreviewBuffer(target);
+          res.writeHead(200, { "Content-Type": mime, "Content-Length": buffer.length, "Cache-Control": "no-store" });
+          res.end(buffer);
+          return;
+        }
+        if (u.pathname === "/api/office/file") {
+          const target = resolve(config.cwd, u.searchParams.get("path") || "");
+          if (target.startsWith(APP_ROOT + "/") || !inWorkspace(target) || !officeKind(target)) {
+            throw new Error("That document is outside your workspace.");
+          }
+          const info = await stat(target);
+          if (!info.isFile()) throw new Error("Not a file.");
+          if (info.size > (40 << 20)) throw new Error("That document is too large to load.");
+          const headers: Record<string, string | number> = {
+            "Content-Type": MIME[extname(target).toLowerCase()] || "application/octet-stream",
+            "Content-Length": info.size,
+            "Cache-Control": "no-store",
+          };
+          if (u.searchParams.get("download") === "1") {
+            headers["Content-Disposition"] = `attachment; filename*=UTF-8''${encodeURIComponent(basename(target))}`;
+          }
+          res.writeHead(200, headers);
+          res.end(await readFile(target));
+          return;
+        }
+        if (u.pathname === "/api/office/read") {
+          const target = resolve(config.cwd, u.searchParams.get("path") || "");
+          if (target.startsWith(APP_ROOT + "/") || !inWorkspace(target) || !officeKind(target)) {
+            throw new Error("That document is outside your workspace.");
+          }
+          const document = await readOfficeDocument(target);
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ...document, file: officeRelativePath(config.cwd, target) }));
+          return;
+        }
+        throw new Error("Unknown document action.");
+      } catch (err: any) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: err?.message || String(err) }));
+      }
+      return;
     } else if (req.url?.startsWith("/api/fs/")) {
       const u = new URL(req.url, "http://localhost");
       const p = u.searchParams.get("path") || config.cwd;
@@ -2143,15 +4492,234 @@ async function main() {
       return;
     }
 
+    // Spyro Max routes through Studio; its backend services can use
+    // launcher-selected ports when the defaults are occupied.
+    if (requestPath.startsWith("/max/")) {
+      const maxPath = requestPath.slice("/max".length) || "/";
+      const maxUrl = new URL(maxPath, "http://localhost");
+      const targetPath = maxUrl.pathname; // already has /max stripped
+
+      // Node Max backend (no Python dependency).
+      if (targetPath.startsWith("/api/automation")) {
+        const handled = await handleMaxAutomationHttp(req, res, targetPath, maxUrl.searchParams, maxNodeRuntime, config.cwd);
+        if (handled) return;
+      }
+      if (await handleMaxProfilesHttp(req, res, targetPath)) return;
+      // Home/file picker endpoints used by Max UI.
+      if (targetPath === "/api/file/home" && (req.method||"GET")==="GET") {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ home: process.env.HOME || require("node:os").homedir() }));
+        return;
+      }
+      if (targetPath === "/api/file/search_subdirs" && (req.method||"GET")==="GET") {
+        const base = maxUrl.searchParams.get("path") || process.env.HOME || require("node:os").homedir();
+        try {
+          const fs = await import("node:fs/promises");
+          const pathMod = await import("node:path");
+          const abs = pathMod.resolve(base);
+          const entries = await fs.readdir(abs, { withFileTypes: true });
+          const dirs = entries.filter((e)=>e.isDirectory() && !e.name.startsWith('.')).slice(0,200).map((e)=>({ name: e.name, path: pathMod.join(abs, e.name), is_dir: true }));
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ subdirs: dirs, path: abs }));
+        } catch {
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ subdirs: [], path: base }));
+        }
+        return;
+      }
+      if (handleMaxServerInfoHttp(req, res, targetPath)) return;
+      if (await handleMaxLlmCatalogHttp(
+        req,
+        res,
+        targetPath,
+        maxUrl.searchParams,
+        config,
+        DEFAULT_BASE_URLS,
+        listModels,
+        readMaxSessionApiKeys,
+      )) return;
+      if (await handleMaxBashHttp(
+        req,
+        res,
+        targetPath,
+        maxUrl.searchParams,
+        config.cwd,
+        maxBashEventStore,
+        shells,
+        readMaxSessionApiKeys,
+      )) return;
+      if (handleMaxToolsHttp(
+        req,
+        res,
+        targetPath,
+        registry.all().map(({ name, description }) => ({ name, description })),
+        readMaxSessionApiKeys,
+      )) return;
+      if (await handleMaxWorkspaceHttp(
+        req,
+        res,
+        targetPath,
+        maxUrl.searchParams,
+        maxNodeRuntime,
+        readMaxSessionApiKeys,
+      )) return;
+      if (targetPath.startsWith("/api/conversations")) {
+        const handled = await handleMaxConversationHttp(
+          req,
+          res,
+          targetPath,
+          maxUrl.searchParams,
+          maxNodeRuntime,
+          readMaxSessionApiKeys,
+        );
+        if (handled) return;
+        res.writeHead(501, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ detail: `Node Max runtime does not implement ${req.method || "GET"} ${targetPath}.` }));
+        return;
+      }
+      if (["/health", "/ready", "/alive"].includes(targetPath)) {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({
+          status: "ok",
+          version: getAppVersion(),
+          runtime: "spyro-node",
+          ready: true,
+        }));
+        return;
+      }
+      if (targetPath === "/sockets") {
+        // Socket endpoint is handled by the WS upgrade path.
+        res.writeHead(426, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ detail: "WebSocket upgrade required." }));
+        return;
+      }
+      if (targetPath.startsWith("/api")) {
+        res.writeHead(501, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ detail: `Node Max runtime does not implement ${req.method || "GET"} ${targetPath}.` }));
+        return;
+      }
+
+      // Serve static files from OpenHands/Spyro Max build.
+      // /max-ui/* is an explicit alias used by desktop in-app navigation.
+      const maxUiPrefix = targetPath === "/max-ui" || targetPath.startsWith("/max-ui/");
+      if (maxUiPrefix) {
+        const maxTarget = targetPath.slice("/max-ui".length) || "/";
+        const filePath = join(MAX_BUILD_DIR, maxTarget === "/" ? "index.html" : maxTarget);
+        try {
+          let data: string | Buffer;
+          try {
+            data = await readFile(filePath, "utf8");
+          } catch (error) {
+            if (!maxTarget.startsWith("/assets/")) throw error;
+            data = await readFile(join(MAX_BUILD_ASSET_DIR, maxTarget));
+          }
+          if (extname(maxTarget) === ".html" && typeof data === "string") {
+            data = injectSessionApiKeyIntoHtml(data);
+          }
+          res.writeHead(200, { "Content-Type": MIME[extname(maxTarget)] || "text/html", "Cache-Control": "no-store" });
+          res.end(data);
+          return;
+        } catch {
+          let indexHtml = await readFile(join(MAX_BUILD_DIR, "index.html"), "utf8");
+          indexHtml = injectSessionApiKeyIntoHtml(indexHtml);
+          res.writeHead(200, { "Content-Type": "text/html", "Cache-Control": "no-store" });
+          res.end(indexHtml);
+          return;
+        }
+      }
+
+      const filePath = join(MAX_BUILD_DIR, targetPath === "/" ? "index.html" : targetPath);
+      try {
+        let data: string | Buffer;
+        try {
+          data = await readFile(filePath, "utf8");
+        } catch (error) {
+          // In Vercel-style React Router layouts, client/index.html lives in
+          // build/client while its hashed /assets files live in build/assets.
+          if (!targetPath.startsWith("/assets/")) throw error;
+          data = await readFile(join(MAX_BUILD_ASSET_DIR, targetPath));
+        }
+        // Inject the session API key into index.html so the Spyro Max frontend
+        // can authenticate with the automation backend.
+        // The key must match what dev-static.mjs passes to the automation
+        // backend via AUTOMATION_LOCAL_API_KEY (~/.openhands/agent-canvas/api-key.txt).
+        if (extname(targetPath) === ".html" && typeof data === "string") {
+          data = injectSessionApiKeyIntoHtml(data);
+        }
+        res.writeHead(200, { "Content-Type": MIME[extname(targetPath)] || "text/html", "Cache-Control": "no-store" });
+        res.end(data);
+        return;
+      } catch {
+        // SPA fallback — let React Router handle the route
+        let indexHtml = await readFile(join(MAX_BUILD_DIR, "index.html"), "utf8");
+        indexHtml = injectSessionApiKeyIntoHtml(indexHtml);
+        res.writeHead(200, { "Content-Type": "text/html", "Cache-Control": "no-store" });
+        res.end(indexHtml);
+        return;
+      }
+    }
+
     let path = (req.url || "/").split("?")[0];
+
+    // Desktop in-app app switch (root basename, no /max-ui prefix routing issues).
+    if (path === "/max-ui" || path.startsWith("/max-ui/")) {
+      const rest = path.slice("/max-ui".length) || "/";
+      const search = new URL(req.url || "/", "http://localhost").search || "";
+      res.writeHead(302, { "Set-Cookie": "spyro_ui=max; Path=/; SameSite=Lax", "Location": rest + search, "Cache-Control": "no-store" });
+      res.end();
+      return;
+    }
+    if (path === "/__main" || path === "/main-ui" || path === "/main-ui/") {
+      res.writeHead(302, { "Set-Cookie": "spyro_ui=main; Path=/; SameSite=Lax", "Location": "/", "Cache-Control": "no-store" });
+      res.end();
+      return;
+    }
+    const cookie = String(req.headers.cookie || "");
+    const wantsMax = /(?:^|;\s*)spyro_ui=max(?:;|$)/.test(cookie);
+
     if (path === "/") path = "/index.html";
+    else if (path.endsWith("/")) path += "index.html";
     const filePath = join(webDist, path);
+    const isSpaEntry = path === "/index.html";
 
     try {
+      if (isSpaEntry && wantsMax && existsSync(join(MAX_BUILD_DIR, "index.html"))) {
+        let indexHtml = await readFile(join(MAX_BUILD_DIR, "index.html"), "utf8");
+        indexHtml = injectSessionApiKeyIntoHtml(indexHtml);
+        res.writeHead(200, { "Content-Type": "text/html", "Cache-Control": "no-store" });
+        res.end(indexHtml);
+        return;
+      }
       const data = await readFile(filePath);
       res.writeHead(200, { "Content-Type": MIME[extname(filePath)] || "application/octet-stream" });
       res.end(data);
     } catch {
+      // Max UI assets are absolute (/assets/...). When in Max mode or coming from Max, fall back to Max build.
+      const referer = String(req.headers.referer || "");
+      const maybeMaxAsset = wantsMax || referer.includes("/max-ui");
+      if (maybeMaxAsset) {
+        try {
+          const maxFile = join(MAX_BUILD_DIR, path);
+          let data: string | Buffer;
+          try {
+            data = await readFile(maxFile, "utf8");
+          } catch (error) {
+            if (!path.startsWith("/assets/")) throw error;
+            data = await readFile(join(MAX_BUILD_ASSET_DIR, path));
+          }
+          res.writeHead(200, { "Content-Type": MIME[extname(maxFile)] || "application/octet-stream", "Cache-Control": "no-store" });
+          res.end(data);
+          return;
+        } catch {}
+      }
+      // SPA fallback: serve Max or Main index based on UI mode cookie.
+      if (wantsMax && existsSync(join(MAX_BUILD_DIR, "index.html"))) {
+        let indexHtml = await readFile(join(MAX_BUILD_DIR, "index.html"), "utf8");
+        indexHtml = injectSessionApiKeyIntoHtml(indexHtml);
+        res.writeHead(200, { "Content-Type": "text/html", "Cache-Control": "no-store" });
+        res.end(indexHtml);
+        return;
+      }
       if (existsSync(join(webDist, "index.html"))) {
         const html = await readFile(join(webDist, "index.html"));
         res.writeHead(200, { "Content-Type": "text/html" });
@@ -2164,6 +4732,7 @@ async function main() {
   });
 
   const wss = new WebSocketServer({ noServer: true });
+  const maxWss = new WebSocketServer({ noServer: true });
 
   /**
    * Upgrades never reach the HTTP handler, so they are gated here. Windows on
@@ -2172,8 +4741,40 @@ async function main() {
    * or the cookie that link set a moment earlier.
    */
   httpServer.on("upgrade", (req, socket, head) => {
-    const proceed = () => wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
+    const proceed = () => {
+      const pathname = new URL(req.url || "/", "http://localhost").pathname;
+      if (pathname.startsWith("/max/sockets/session/") || pathname.startsWith("/sockets/session/")) {
+        return maxWss.handleUpgrade(req, socket, head, (ws) => {
+          attachMaxConversationSocket(ws, req.url || "/", maxNodeRuntime, readMaxSessionApiKeys);
+        });
+      }
+      return wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
+    };
     if (isLoopback((socket as any).remoteAddress)) return proceed();
+    // Hosted deployments: allow remote WS if SPYRO_AUTH_TOKEN is presented.
+    const hostedToken = process.env.SPYRO_AUTH_TOKEN?.trim() || "";
+    if (hostedToken) {
+      const auth = req.headers.authorization;
+      const tokenFromHeader = typeof auth === "string" && auth.startsWith("Bearer ") ? auth.slice(7).trim() : null;
+      const q = (req.url || "").split("?")[1];
+      const tokenFromQuery = q ? new URLSearchParams(q).get("token") : null;
+      // Also check cookie
+      let tokenFromCookie: string | null = null;
+      const cookie = req.headers.cookie;
+      if (cookie) {
+        for (const part of cookie.split(";")) {
+          const eq = part.indexOf("=");
+          if (eq < 0) continue;
+          if (part.slice(0, eq).trim() === "spyro_token") {
+            tokenFromCookie = part.slice(eq + 1).trim();
+          }
+        }
+      }
+      if (tokenFromHeader === hostedToken || tokenFromQuery === hostedToken || tokenFromCookie === hostedToken) {
+        return proceed();
+      }
+    }
+    // Fall back to room mechanism (local dev).
     if (collab.verify(roomFromRequest(req))) return proceed();
     socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
     socket.destroy();
@@ -2198,6 +4799,9 @@ async function main() {
         reasoningEffort: config.reasoningEffort || "auto",
         extraDirs: config.extraDirs || [],
         cwd: config.cwd,
+        workspace: surface,
+        isLocal: local,
+        running,
         presets: DEFAULT_PRESETS,
         providers: DEFAULT_BASE_URLS,
         freeProviders: FREE_PROVIDER_INFO,
@@ -2214,9 +4818,10 @@ async function main() {
         sessions: sessionsPayload(),
         currentSessionId: currentSession.id,
         permissions: permissions.getRules(),
-        shells: shells.list().map((h) => ({ id: h.id, command: h.command, cwd: h.cwd, done: h.done, exitCode: h.exitCode, startedAt: h.startedAt, finishedAt: h.finishedAt, tail: (h.output || "").slice(-400) })),
+        shells: listShells(),
         commands: commands.list().map((c) => ({ name: c.name, description: c.description, argumentHint: c.argumentHint })),
         agents: agents.list().map((a) => ({ name: a.name, description: a.description, title: a.title, traits: a.traits, avatar: a.avatar, beta: a.beta ?? true, tools: a.tools, model: a.model })),
+        mcpServers: mcp.servers(),
         outputStyles: outputStyles.list().map((s) => ({ name: s.name, description: s.description })),
         outputStyle: outputStyleName,
         collab: collab.state(),
@@ -2225,6 +4830,10 @@ async function main() {
 
     greet();
     broadcastCollab();
+    if (local) {
+      for (const [id, pending] of approvals) send({ type: "approval_request", id, ...pending.request });
+      for (const [id, pending] of asks) send({ type: "ask_request", id, questions: pending.questions });
+    }
 
     ws.on("message", async (raw) => {
       let msg: ClientMsg;
@@ -2357,18 +4966,12 @@ async function main() {
           config.cwd = abs;
           currentSession.cwd = abs;
           currentSession.workspace = surface;
+          sessions.activate(currentSession);
           agent.setCwd(abs);
           watcher.watch(abs);
           writeConfigFile({ cwd: abs });
           hooks.load(abs);
-          try {
-            const projSettings = loadProjectSettings(abs);
-            if (projSettings.permissions) {
-              config.permissions = projSettings.permissions;
-              permissions.update(projSettings.permissions);
-              broadcast({ type: "permissions", permissions: permissions.getRules() });
-            }
-          } catch {}
+          try { applyPermissionsForCwd(abs); } catch {}
           try {
             await memory.load(abs);
           } catch {}
@@ -2399,6 +5002,7 @@ async function main() {
       if (msg.type === "approval_response") {
         const pending = approvals.get(msg.id);
         if (pending) {
+          clearTimeout(pending.timer);
           pending.resolve({
             approved: msg.approved,
             ...(msg.approved && typeof msg.sudoPassword === "string" ? { sudoPassword: msg.sudoPassword } : {}),
@@ -2414,9 +5018,15 @@ async function main() {
         // A team member can be waiting for a permission or question response.
         // Resolve those waits on cancellation so the orchestration promise
         // unwinds and no later specialist request can be scheduled.
-        for (const pending of approvals.values()) pending.resolve({ approved: false });
+        for (const pending of approvals.values()) {
+          clearTimeout(pending.timer);
+          pending.resolve({ approved: false });
+        }
         approvals.clear();
-        for (const pending of asks.values()) pending.resolve([]);
+        for (const pending of asks.values()) {
+          clearTimeout(pending.timer);
+          pending.resolve([]);
+        }
         asks.clear();
         send({ type: "cancelled" });
         broadcastSessions();
@@ -2497,6 +5107,7 @@ async function main() {
         try {
           permissions.update(msg.permissions);
           config.permissions = msg.permissions;
+          userPermissionRules = msg.permissions;
           writeConfigFile({ permissions: msg.permissions });
           broadcast({ type: "permissions", permissions: permissions.getRules() });
         } catch (err: any) {
@@ -2515,7 +5126,14 @@ async function main() {
           send({ type: "error", message: "Stop the current run before switching workspaces." });
           return;
         }
-        await parkSurface(msg.surface);
+        try {
+          await parkSurface(msg.surface);
+        } catch (err: any) {
+          send({ type: "error", message: err?.message || "Could not switch workspace." });
+          // Resolve client waiter path by reporting current surface/session state.
+          broadcast({ type: "surface", surface, cwd: config.cwd });
+          send({ type: "session_loaded", id: currentSession.id, messages: currentSession.messages, todos: currentSession.todos, summary: currentSession.summary, workspace: currentSession.workspace || "legacy", surface, cwd: currentSession.cwd });
+        }
         return;
       }
 
@@ -2527,7 +5145,15 @@ async function main() {
         if (msg.workspace && msg.workspace !== surface) await parkSurface(msg.workspace, false);
         sessionCost = 0;
         broadcast({ type: "cost_reset" });
+        if (!msg.preserveCwd) {
+          config.cwd = createIsolatedSessionCwd(surface === "build" ? "build" : "ask");
+          agent.setCwd(config.cwd);
+          watcher.watch(config.cwd);
+          applyPermissionsForCwd(config.cwd);
+          await reloadWorkspaceTools(config.cwd);
+        }
         currentSession = sessions.create(config.cwd, surface);
+        sessions.activate(currentSession);
         agent.reset();
         agent.setCwd(config.cwd);
         send({ type: "session_loaded", id: currentSession.id, messages: [], todos: [], workspace: surface, surface, cwd: config.cwd });
@@ -2537,6 +5163,17 @@ async function main() {
       }
 
       if (msg.type === "load_session") {
+        if (msg.id === currentSession.id) {
+          const liveState = agent.exportState();
+          currentSession.messages = liveState.messages;
+          currentSession.summary = liveState.summary;
+          currentSession.todos = liveState.todos;
+          currentSession.cwd = config.cwd;
+          currentSession.workspace = surface;
+          sessions.save(currentSession, true);
+          send({ type: "session_loaded", id: currentSession.id, messages: liveState.messages, todos: liveState.todos, summary: liveState.summary, workspace: surface, surface, cwd: config.cwd });
+          return;
+        }
         if (running) {
           send({ type: "error", message: "Stop the current run before loading another session." });
           return;
@@ -2550,6 +5187,7 @@ async function main() {
         const targetSurface = dataWorkspace === "legacy" ? "ask" : dataWorkspace;
         if (targetSurface !== surface) await parkSurface(targetSurface, false);
         currentSession = data;
+        sessions.activate(currentSession);
         sessionCost = 0;
         broadcast({ type: "cost_reset" });
         agent.importState(data);
@@ -2587,14 +5225,17 @@ async function main() {
       }
 
       if (msg.type === "kill_shell") {
-        shells.kill(msg.id);
+        if (String(msg.id).startsWith("pty:")) ptys.kill(String(msg.id).slice(4));
+        else shells.kill(msg.id);
         broadcastShells();
+        send({ type: "pty_sessions", sessions: ptys.list() });
         return;
       }
 
       if (msg.type === "ask_response") {
         const pending = asks.get(msg.id);
         if (pending) {
+          clearTimeout(pending.timer);
           pending.resolve(Array.isArray(msg.answers) ? msg.answers : []);
           asks.delete(msg.id);
         }
@@ -2617,6 +5258,18 @@ async function main() {
       // A real terminal: start a command in the open folder and stream its
       // output back incrementally, instead of only showing it once it ends.
       if (msg.type === "shell_start") {
+        const terminationRisk = processTerminationRisk(msg.command);
+        if (terminationRisk) {
+          send({ type: "shell_output", terminalId: msg.terminalId, id: null, output: `$ ${msg.command}\nBlocked by Spyro's process safety guard: ${terminationRisk}. Use Spyro's managed Stop control instead.\n`, done: true, exitCode: 1 });
+          return;
+        }
+        const reservedPort = [...explicitPortsFromCommand(msg.command)].find((port) => spyroReservedPorts().has(port));
+        const commandPort = portFromCommand(msg.command);
+        if (reservedPort || (commandPort && spyroReservedPorts().has(commandPort))) {
+          const port = reservedPort || commandPort;
+          send({ type: "shell_output", terminalId: msg.terminalId, id: null, output: `$ ${msg.command}\nBlocked: localhost port ${port} belongs to Spyro. Choose another port for project processes.\n`, done: true, exitCode: 1 });
+          return;
+        }
         // The integrated terminal is the user's own shell — it is deliberately
         // not confined to the workspace. But Spyro Studio's own installation is
         // off limits everywhere, including here, so it cannot rewrite itself.
@@ -2695,15 +5348,65 @@ async function main() {
       }
 
       if (msg.type === "shell_read") {
-        const r = shells.read(msg.id, msg.offset);
-        if (r) send({ type: "shell_output", terminalId: msg.terminalId, id: msg.id, output: r.output, done: r.done, exitCode: r.exitCode });
+        if (String(msg.id).startsWith("pty:")) {
+          const r = ptys.read(String(msg.id).slice(4), msg.offset);
+          if (r) send({ type: "shell_output", terminalId: msg.terminalId, id: msg.id, output: r.output, done: r.done, exitCode: r.exitCode });
+        } else {
+          const r = shells.read(msg.id, msg.offset);
+          if (r) send({ type: "shell_output", terminalId: msg.terminalId, id: msg.id, output: r.output, done: r.done, exitCode: r.exitCode });
+        }
         return;
       }
 
       if (msg.type === "shell_kill") {
-        // Ctrl+C arrives as SIGINT (graceful, with a forced fallback); the Stop
-        // button sends no signal and gets the old immediate SIGKILL.
-        shells.kill(msg.id, msg.signal === "SIGINT" ? "SIGINT" : "SIGKILL");
+        if (String(msg.id).startsWith("pty:")) {
+          ptys.kill(String(msg.id).slice(4));
+          send({ type: "pty_sessions", sessions: ptys.list() });
+        } else {
+          // Ctrl+C arrives as SIGINT (graceful, with a forced fallback); the Stop
+          // button sends no signal and gets the old immediate SIGKILL.
+          shells.kill(msg.id, msg.signal === "SIGINT" ? "SIGINT" : "SIGKILL");
+        }
+        return;
+      }
+
+      if (msg.type === "shell_input") {
+        const ok = shells.write(msg.id, String(msg.input || ""));
+        if (!ok) send({ type: "error", message: "Shell is not accepting input (not running)." });
+        return;
+      }
+
+      if (msg.type === "pty_start") {
+        const id = String(msg.id || "pty-main");
+        const cwd = typeof msg.cwd === "string" && msg.cwd ? msg.cwd : config.cwd;
+        try {
+          const { session, created } = await ptys.start(id, cwd, msg.cols || 120, msg.rows || 30);
+          if (created) {
+            session.proc.onData((data: string) => send({ type: "pty_output", id, data }));
+            session.proc.onExit(({ exitCode }: { exitCode: number }) => { send({ type: "pty_exit", id, exitCode }); send({ type: "pty_sessions", sessions: ptys.list() }); });
+          }
+          send({ type: "pty_started", id, cwd, replay: session.output.slice(-20_000) });
+          send({ type: "pty_sessions", sessions: ptys.list() });
+        } catch (e) {
+          send({ type: "error", message: `PTY start failed: ${e instanceof Error ? e.message : String(e)}` });
+        }
+        return;
+      }
+      if (msg.type === "pty_input") {
+        if (!ptys.write(String(msg.id), String(msg.input || ""))) send({ type: "error", message: "PTY session not running (it may have exited or been lost after restart)." });
+        return;
+      }
+      if (msg.type === "pty_resize") {
+        if (!ptys.resize(String(msg.id), Number(msg.cols || 120), Number(msg.rows || 30))) send({ type: "error", message: "PTY session not running (it may have exited or been lost after restart)." });
+        return;
+      }
+      if (msg.type === "pty_kill") {
+        ptys.kill(String(msg.id));
+        send({ type: "pty_sessions", sessions: ptys.list() });
+        return;
+      }
+      if (msg.type === "pty_list") {
+        send({ type: "pty_sessions", sessions: ptys.list() });
         return;
       }
 
@@ -2949,12 +5652,19 @@ async function main() {
 
       if (msg.type === "mcp_oauth_status") {
         const configs = await loadMcpConfig(config.cwd);
-        const statuses = Object.entries(configs)
+        const statuses = await Promise.all(Object.entries(configs)
           .filter(([, cfg]) => cfg.url)
-          .map(([name, cfg]) => ({
-            server: name,
-            url: cfg.url,
-            authenticated: !!getToken(name)?.access_token,
+          .map(async ([name, cfg]) => {
+            const stored = !!getToken(name)?.access_token;
+            const githubCli = name === "github" && cfg.url && new URL(cfg.url).hostname === "api.githubcopilot.com"
+              ? !!(await githubCliToken())
+              : false;
+            return {
+              server: name,
+              url: cfg.url,
+              authenticated: stored || githubCli,
+              authMethod: stored ? "oauth" : githubCli ? "github-cli" : undefined,
+            };
           }));
         send({ type: "mcp_oauth_status", servers: statuses });
         return;
@@ -3040,7 +5750,15 @@ async function main() {
         if (msg.workspace && msg.workspace !== surface) await parkSurface(msg.workspace, !msg.newWorkspaceSession);
         if (msg.newWorkspaceSession) {
           sessionCost = 0;
+          if (surface === "build") {
+            config.cwd = createEmptyBuildCwd();
+            agent.setCwd(config.cwd);
+            watcher.watch(config.cwd);
+            applyPermissionsForCwd(config.cwd);
+            await reloadWorkspaceTools(config.cwd);
+          }
           currentSession = sessions.create(config.cwd, surface);
+          sessions.activate(currentSession);
           agent.reset();
           agent.setCwd(config.cwd);
           send({
@@ -3082,6 +5800,49 @@ async function main() {
           text: [msg.text, ...(msg.documents || []).map((file) => `📄 ${file.name}`)].filter(Boolean).join("\n"),
           member: me ? { id: me.id, name: me.name, color: me.color } : null,
         });
+        const rawTxt = String(msg.text || "").trim();
+        const lowerTxt = rawTxt.toLowerCase();
+        const roleSet = rawTxt.match(/^(?:set|use|switch to)\s+(supervisor|researcher|builder|automation)\s+(?:mode|role)$/i) || rawTxt.match(/^(supervisor|researcher|builder|automation)\s+(?:mode|role)$/i);
+        if (roleSet) {
+          (config as any).agentRoleId = roleSet[1].toLowerCase();
+          try { writeConfigFile(config as any); } catch {}
+          const roleReply = `Agent role set to **${(config as any).agentRoleId}** ✅\n\nSpyro will now follow this role in the main agent. Try: "Build a simple landing page, research 3 competitor ideas, and tell me what to automate next. Use specialist roles."`;
+          currentSession.messages.push({ role: "user", content: msg.text, timestamp: Date.now() } as any);
+          currentSession.messages.push({ role: "assistant", content: roleReply, timestamp: Date.now() } as any);
+          sessions.save(currentSession);
+          send({ type: "session_loaded", id: currentSession.id, messages: currentSession.messages, todos: agent.exportState().todos, workspace: surface, surface, cwd: config.cwd, preserveClientId: msg.clientId });
+          broadcastSessions();
+          return;
+        }
+        if (/^(test supervisor mode|test subagents?|test multi agent)$/i.test(lowerTxt)) {
+          (config as any).agentRoleId = 'supervisor'; try { writeConfigFile(config as any); } catch {}
+          const supReply = `Supervisor mode enabled ✅\n\nNow try this prompt:\n"Build a simple landing page for a coffee shop, research 3 competitor ideas, and tell me what to automate next. Use specialist roles."\n\nExpected: supervisor breaks work into Research/Builder/Automation steps and reports results. Rate-limit retries/fallbacks are active.`;
+          currentSession.messages.push({ role: "user", content: msg.text, timestamp: Date.now() } as any);
+          currentSession.messages.push({ role: "assistant", content: supReply, timestamp: Date.now() } as any);
+          sessions.save(currentSession);
+          send({ type: "session_loaded", id: currentSession.id, messages: currentSession.messages, todos: agent.exportState().todos, workspace: surface, surface, cwd: config.cwd, preserveClientId: msg.clientId });
+          broadcastSessions();
+          return;
+        }
+        if (/^(enable web asset rules|test web asset rules|use web asset rules)$/i.test(lowerTxt)) {
+          (config as any).webAssetRulesEnabled = true; try { writeConfigFile(config as any); } catch {}
+          const reply = `Web asset rules enabled ✅ (zero-API-key pipeline)\n\nRules active for builds:\n- No placeholder/fake image URLs\n- No hand-drawn complex SVG art (use Lucide/Iconify)\n- Use keyless image search MCP + download locally to public/images, convert to webp when possible\n- Verify images load (naturalWidth > 0), mobile/contrast/cropping\n\nOptional MCP config (paste in Connectors → Import MCP JSON):\n{\n  "mcpServers": {\n    "visual_image_search": {"command":"npx","args":["-y","visual-image-search-mcp"]},\n    "image_downloader": {"command":"npx","args":["-y","mcp-image-downloader"]}\n  }\n}\n\nNow test with a build prompt like: "Build a modern coffee shop landing page with real local images and Lucide icons."`;
+          currentSession.messages.push({ role: "user", content: msg.text, timestamp: Date.now() } as any);
+          currentSession.messages.push({ role: "assistant", content: reply, timestamp: Date.now() } as any);
+          sessions.save(currentSession);
+          send({ type: "session_loaded", id: currentSession.id, messages: currentSession.messages, todos: agent.exportState().todos, workspace: surface, surface, cwd: config.cwd, preserveClientId: msg.clientId });
+          broadcastSessions();
+          return;
+        }
+        const tgSetup = await quickBuiltInReply(msg.text || "");
+        if (tgSetup) {
+          currentSession.messages.push({ role: "user", content: msg.text, timestamp: Date.now() } as any);
+          currentSession.messages.push({ role: "assistant", content: tgSetup, timestamp: Date.now() } as any);
+          sessions.save(currentSession);
+          send({ type: "session_loaded", id: currentSession.id, messages: currentSession.messages, todos: agent.exportState().todos, workspace: surface, surface, cwd: config.cwd, preserveClientId: msg.clientId });
+          broadcastSessions();
+          return;
+        }
         await runAgent(agentText, msg.images, msg.clientId, msg.mode === "build" ? "build" : "assistant", msg.documents);
       }
     });
@@ -3093,17 +5854,10 @@ async function main() {
         collab.remove(m.id);
         broadcastCollab();
       }
-      for (const p of approvals.values()) p.resolve({ approved: false });
-      approvals.clear();
-      for (const a of asks.values()) a.resolve([]);
-      asks.clear();
-      // If the last client disconnects mid-run, stop the agent so the next
-      // connection isn't blocked by a stuck "already running" flag.
-      if (clients.size === 0 && controller) {
-        controller.abort();
-        controller = null;
-        running = false;
-      }
+      // Pending decisions remain attached to the run and are replayed to the
+      // next local connection. Their timeouts keep abandoned runs bounded.
+      // Keep an in-flight run alive across page refreshes. It autosaves while
+      // working, and the next local client can reattach to this session.
       if (clients.size === 0) {
         hooks.run("SessionEnd", undefined, { cwd: config.cwd }).catch(() => {});
       }
@@ -3123,6 +5877,95 @@ async function main() {
   const onListening = () => {
     console.log(`\n  Spyro Studio running at http://localhost:${config.port}`);
     console.log(`  Working directory: ${config.cwd}`);
+    startTelegramPolling();
+    setBuilderRunner(async (text: string) => {
+      const { sendTelegram } = await import("./channels/telegram.js");
+      if (running) {
+        await sendTelegram("I’m already working on something in Spyro right now. Please wait a moment, then send your request again.");
+        return;
+      }
+      const buildPrompt = `${text}\n\n[Telegram Builder instruction: Build inside the current Spyro workspace (${config.cwd}). Do not create project files outside the workspace. When done, make sure there is a previewable index.html in the workspace and mention the preview path.]`;
+      const stages = [
+        { pct: 10, msg: "Got it — I’m starting now." },
+        { pct: 30, msg: "Planning the build and setting things up..." },
+        { pct: 60, msg: "Building the main parts now..." },
+        { pct: 85, msg: "Finishing up and checking the result..." },
+      ];
+      let done = false;
+      const timers: NodeJS.Timeout[] = [];
+      try {
+        await sendTelegram(`🚀 Build started (10%)\n\n${text.slice(0,200)}`);
+        stages.slice(1).forEach((s, i) => {
+          timers.push(setTimeout(() => { if (!done) void sendTelegram(`⏳ ${s.pct}% — ${s.msg}`); }, (i+1) * 25000));
+        });
+        await runAgent(buildPrompt);
+        done = true;
+        timers.forEach(clearTimeout);
+        // Try to include preview/tunnel URL
+        let preview = "";
+        try {
+          const fs = await import('node:fs');
+          const pathMod = await import('node:path');
+          const candidates = ['index.html','finance-tracker/index.html','dist/index.html','build/index.html','public/index.html'].map(x=>pathMod.join(config.cwd, x));
+          const found = candidates.find(x=>fs.existsSync(x));
+          const rel = found ? (found.startsWith(config.cwd) ? found.slice(config.cwd.length).replace(/^\/+/, '') : found) : '';
+          const local = rel ? `http://127.0.0.1:${config.port}/preview/${rel.split(pathMod.sep).map(encodeURIComponent).join('/')}` : '';
+          if (rel) {
+            try {
+              const { spawn: spawnProc } = await import('node:child_process');
+              const proc = spawnProc('cloudflared', ['tunnel', '--url', `http://127.0.0.1:${config.port}`, '--no-autoupdate'], { stdio: ['ignore','pipe','pipe'] });
+              const publicBase = await new Promise<string>((resolve, reject) => {
+                let buf=''; const timer=setTimeout(()=>{ try{proc.kill();}catch{} reject(new Error('tunnel timeout')); }, 20000);
+                const onData=(c:any)=>{ buf+=String(c); const m=buf.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i); if(m){ clearTimeout(timer); proc.stdout?.off('data',onData); proc.stderr?.off('data',onData); resolve(m[0]); } };
+                proc.stdout?.on('data',onData); proc.stderr?.on('data',onData);
+                proc.on('exit',()=>{ clearTimeout(timer); reject(new Error('cloudflared exited')); });
+              });
+              preview = `\nPreview link: ${publicBase}/preview/${rel.split(pathMod.sep).map(encodeURIComponent).join('/')}`;
+            } catch (e:any) {
+              preview = local ? `\nLocal preview: ${local}\n(Public tunnel unavailable: ${e?.message || e})` : '';
+            }
+          } else {
+            const msgs = (currentSession?.messages || []).slice(-6);
+            const textBlob = msgs.map((m:any)=> typeof m.content === 'string' ? m.content : JSON.stringify(m.content||'')).join('\n');
+            const url = textBlob.match(/https?:\/\/[^\s\)"]+/)?.[0];
+            if (url) preview = `\nPreview: ${url}`;
+          }
+        } catch {}
+        await sendTelegram(`✅ Build finished (100%)\n\nI finished: ${text.slice(0,180)}${preview || "\n\nOpen Spyro to see the full result/preview."}\n\nReply with any changes you want and I’ll update it.`);
+      } catch (e:any) {
+        done = true;
+        timers.forEach(clearTimeout);
+        await sendTelegram(`⚠️ Build hit an issue: ${e?.message || e}\n\nReply with what you want me to fix.`);
+      }
+    });
+    // Autostart n8n embedded inside Spyro (no external link). Non-blocking.
+    void (async () => {
+      try {
+        const ok = await fetch("http://127.0.0.1:5678/healthz").then((r) => r.ok).catch(() => false);
+        if (ok) { console.log("  n8n: already running (embedded at /__n8n/)"); return; }
+        const { spawn: spawnChild } = await import("node:child_process");
+        const hasDocker = await new Promise<boolean>((resolve) => { const p = spawnChild("docker", ["--version"], { stdio: "ignore" }); p.on("error", () => resolve(false)); p.on("close", (c) => resolve(c === 0)); });
+        if (hasDocker) {
+          const started = await new Promise<boolean>((resolve) => { const p = spawnChild("docker", ["start", "spyro-n8n"], { stdio: "ignore" }); p.on("error", () => resolve(false)); p.on("close", (c) => resolve(c === 0)); });
+          if (!started) {
+            const child = spawnChild("docker", ["run", "-d", "--name", "spyro-n8n", "--restart", "unless-stopped", "-p", "127.0.0.1:5678:5678", "-e", "N8N_HOST=0.0.0.0", "-e", "N8N_PORT=5678", "-e", "N8N_PATH=/__n8n/", "-e", `N8N_EDITOR_BASE_URL=http://127.0.0.1:${config.port}/__n8n/`, "-e", "N8N_SECURE_COOKIE=false", "-v", "spyro_n8n_data:/home/node/.n8n", "docker.n8n.io/n8nio/n8n:latest"], { detached: true, stdio: "ignore" });
+            child.unref();
+            console.log("  n8n: starting in Docker (embedded at /__n8n/)");
+          } else {
+            console.log("  n8n: starting existing Docker container (embedded at /__n8n/)");
+          }
+          return;
+        }
+        const child = spawnChild("npx", ["-y", "--prefer-offline", "n8n@latest", "start"], {
+          cwd: homedir(), detached: true, stdio: "ignore",
+          env: { ...process.env, N8N_PORT: "5678", N8N_HOST: "127.0.0.1", N8N_PATH: "/__n8n/", N8N_EDITOR_BASE_URL: `http://127.0.0.1:${config.port}/__n8n/`, N8N_SECURE_COOKIE: "false" },
+        });
+        child.unref();
+        console.log("  n8n: starting in background (embedded at /__n8n/)");
+      } catch (e: any) {
+        console.log("  n8n: auto-start skipped:", e?.message || e);
+      }
+    })();
     console.log(`  Model: ${config.model.provider}/${config.model.model}`);
     console.log(`  Auto-approve: ${config.autoApprove}`);
     console.log(`  Tools: ${registry.names().length}`);

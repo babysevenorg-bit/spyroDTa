@@ -19,14 +19,16 @@ import { shellArgv, shellEnvironment, isWindows } from "./shell.js";
  */
 
 export interface SandboxSupport {
+  nsjail: boolean;
   bwrap: boolean;
   unshare: boolean;
   prlimit: boolean;
   /** The strongest layer we can actually enforce here. */
-  strongest: "bwrap" | "netns" | "rlimits" | "policy-only";
+  strongest: "nsjail" | "bwrap" | "netns" | "rlimits" | "policy-only";
 }
 
 let cachedSupport: SandboxSupport | null = null;
+export function resetSandboxSupportCache() { cachedSupport = null; }
 
 function findBinary(name: string): string | undefined {
   for (const dir of (process.env.PATH || "").split(":")) {
@@ -47,6 +49,21 @@ function findBinary(name: string): string | undefined {
 /** Probe which isolation primitives this host actually permits. */
 export function detectSupport(): SandboxSupport {
   if (cachedSupport) return cachedSupport;
+
+  const nsjailBin = findBinary("nsjail");
+  let nsjail = false;
+  if (nsjailBin) {
+    try {
+      const r = spawnSync(
+        nsjailBin,
+        ["--mode", "o", "--quiet", "--disable_clone_newnet", "--chroot", "/", "--cwd", "/", "--", "/bin/true"],
+        { timeout: 8000, stdio: "ignore" },
+      );
+      nsjail = r.status === 0;
+    } catch {
+      nsjail = false;
+    }
+  }
 
   const bwrapBin = findBinary("bwrap");
   let bwrap = false;
@@ -77,10 +94,11 @@ export function detectSupport(): SandboxSupport {
   const prlimit = !!findBinary("prlimit");
 
   cachedSupport = {
+    nsjail,
     bwrap,
     unshare,
     prlimit,
-    strongest: bwrap ? "bwrap" : unshare ? "netns" : prlimit ? "rlimits" : "policy-only",
+    strongest: nsjail ? "nsjail" : bwrap ? "bwrap" : unshare ? "netns" : prlimit ? "rlimits" : "policy-only",
   };
   return cachedSupport;
 }
@@ -112,13 +130,12 @@ export const DEFAULT_LIMITS: Required<Pick<ResourceLimits, "cpuSeconds" | "maxPr
  * System paths are read-only; only the workspace and temp are writable.
  */
 export function buildBwrapArgs(
-  bwrapBin: string,
   workspace: string,
   cmd: string,
   opts: { allowNetwork: boolean; extraWriteDirs?: string[] } = { allowNetwork: false },
 ): string[] {
+  const home = process.env.HOME || "";
   const args = [
-    bwrapBin,
     "--ro-bind", "/usr", "/usr",
     "--ro-bind", "/bin", "/bin",
     "--ro-bind", "/sbin", "/sbin",
@@ -133,10 +150,67 @@ export function buildBwrapArgs(
     "--die-with-parent",
     "--new-session",
   ];
+  // DNS often depends on /run (e.g. systemd-resolved stub at /run/systemd/resolve).
+  // Bind it read-only when network is allowed so installs can resolve hosts.
+  if (opts.allowNetwork) {
+    for (const p of ["/run", "/var/run"]) {
+      if (existsSync(p)) args.push("--ro-bind", p, p);
+    }
+  }
+  // Package managers (npm/pnpm/yarn/bun/pip) need writable caches/config under HOME.
+  // Without these, installs hang/fail inside the sandbox.
+  if (home && existsSync(home)) {
+    // Read-only access to home helps tools find configs/lockfiles.
+    args.push("--ro-bind", home, home);
+    for (const p of [".npm", ".cache", ".bun", ".pnpm-store", ".yarn", ".config", ".local", ".nvm", ".cargo", ".rustup"]) {
+      const full = join(home, p);
+      if (existsSync(full)) args.push("--bind", full, full);
+    }
+  }
+  // Workspace must remain writable (and override any home ro-bind).
+  args.push("--bind", workspace, workspace);
   for (const d of opts.extraWriteDirs || []) {
     if (d && existsSync(d)) args.push("--bind", d, d);
   }
   if (!opts.allowNetwork) args.push("--unshare-net");
+  args.push("--", "/bin/bash", "-lc", cmd);
+  return args;
+}
+
+export function buildNsjailArgs(
+  workspace: string,
+  cmd: string,
+  opts: { allowNetwork: boolean; extraWriteDirs?: string[]; cpuSeconds?: number; maxOpenFiles?: number } = { allowNetwork: false },
+): string[] {
+  const home = process.env.HOME || "";
+  const args = [
+    "-Mo", "--quiet",
+    "--chroot", "/",
+    "--cwd", workspace,
+  ];
+  for (const p of ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/dev", "/proc"]) {
+    if (existsSync(p)) args.push("-R", p);
+  }
+  // DNS/resolver sockets often live under /run (systemd-resolved).
+  if (opts.allowNetwork) {
+    for (const p of ["/run", "/var/run"]) {
+      if (existsSync(p)) args.push("-R", p);
+    }
+  }
+  if (home && existsSync(home)) {
+    args.push("-R", home);
+    for (const p of [".npm", ".cache", ".bun", ".pnpm-store", ".yarn", ".config", ".local", ".nvm", ".cargo", ".rustup"]) {
+      const full = join(home, p);
+      if (existsSync(full)) args.push("-B", full);
+    }
+  }
+  // Re-bind workspace after HOME so it stays writable.
+  args.push("-B", workspace, "-T", "/tmp", "--disable_clone_newcgroup", "--rlimit_nofile", String(Math.max(256, opts.maxOpenFiles || 8192)));
+  for (const d of opts.extraWriteDirs || []) {
+    if (d && existsSync(d)) args.push("-B", d);
+  }
+  if (opts.allowNetwork) args.push("--disable_clone_newnet");
+  if (opts.cpuSeconds && opts.cpuSeconds > 0) args.push("--rlimit_cpu", String(Math.max(1, Math.floor(opts.cpuSeconds))));
   args.push("--", "/bin/bash", "-lc", cmd);
   return args;
 }
@@ -237,12 +311,29 @@ export function planCommand(
   };
   const limits = { ...DEFAULT_LIMITS, ...(opts.limits || {}) };
 
-  // 1. bwrap — full namespace isolation
+  // 1. nsjail — strongest process jail (seccomp/namespaces/rlimits) when available.
+  const nsjailBin = support.nsjail && !skip.has("nsjail") ? findBinary("nsjail") : undefined;
+  if (nsjailBin) {
+    return {
+      command: nsjailBin,
+      args: buildNsjailArgs(opts.workspace, command, {
+        allowNetwork: opts.allowNetwork ?? false,
+        cpuSeconds: limits.cpuSeconds,
+        maxOpenFiles: limits.maxOpenFiles,
+      }),
+      opts: base,
+      layer: "nsjail",
+      warnings,
+      blocked: blocks,
+    };
+  }
+
+  // 2. bwrap — namespace isolation
   const bwrapBin = support.bwrap && !skip.has("bwrap") ? findBinary("bwrap") : undefined;
   if (bwrapBin) {
     return {
       command: bwrapBin,
-      args: buildBwrapArgs(bwrapBin, opts.workspace, command, {
+      args: buildBwrapArgs(opts.workspace, command, {
         allowNetwork: opts.allowNetwork ?? false,
       }),
       opts: base,

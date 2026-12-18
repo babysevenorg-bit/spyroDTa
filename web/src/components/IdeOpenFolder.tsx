@@ -121,7 +121,7 @@ export function IdeOpenFolder({
           <DragonMark size={40} />
         </span>
         <h1>Spyro Studio</h1>
-        <p className="ide-open-sub">Open a folder to start editing. The agent works beside you.</p>
+        <p className="ide-open-sub">By Spyro Technologies · Open a folder to start editing. The agent works beside you.</p>
 
         <input
           className="ide-open-path"

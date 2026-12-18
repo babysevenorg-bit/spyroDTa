@@ -1,77 +1,60 @@
 import { useEffect, useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { DragonMark } from "./DragonMark";
-import { Icon, type IconName } from "./Icon";
+import { Icon } from "./Icon";
 
-const IDEAS = [
-  "a pomodoro timer that logs focus sessions to SQLite",
-  "a markdown notes app with tags and full-text search",
-  "a URL shortener with a click counter",
-  "a recipe manager with an ingredient search",
-  "a habit tracker with a 30-day heatmap",
-  "a password strength auditor that checks your own passwords locally",
-  "a colour palette generator from an uploaded image",
-  "a CSV to chart dashboard with sortable tables",
-  "a dev server log viewer that tails and filters",
-  "a personal weather dashboard with a 5-day forecast",
-  "a book library with cover images and a reading-progress bar",
-  "a JSON schema validator with friendly error messages",
-  "a pomodoro timer that plays a chime when the timer ends",
-  "a link shortener with expiry dates",
-  "a kanban board that saves to a JSON file",
-  "a command that finds the 10 biggest files in a folder",
-  "a typing speed test with a live WPM counter",
-  "a QR code generator that works entirely offline",
-  "a quiz app that reads questions from a YAML file",
-  "a spend tracker that imports a bank CSV",
-  "a markdown to PDF converter",
-  "a file duplicate finder with a checksum report",
-  "a pomodoro tracker that exports a weekly summary",
-];
+export function ExperienceChoice({ onBuildNow, onAskSpyro }: { onBuildNow: () => void; onAskSpyro: () => void }) {
+  return (
+    <section className="experience-choice" aria-labelledby="experience-title">
+      <span className="home-mark"><DragonMark size={44} /></span>
+      <h1 id="experience-title">What would you like to do?</h1>
+      <p>Choose how you want to work with Spyro.</p>
+      <div className="experience-choice-cards">
+        <button type="button" className="experience-choice-card build" onClick={onBuildNow}>
+          <span className="experience-choice-icon"><Icon name="sparkles" size={21} /></span>
+          <span className="experience-choice-copy"><strong>Build Now</strong><small>Use Spyro Max to build and refine a project.</small></span>
+          <Icon name="arrow" size={18} className="experience-choice-arrow" />
+        </button>
+        <button type="button" className="experience-choice-card ask" onClick={onAskSpyro}>
+          <span className="experience-choice-icon"><Icon name="chat" size={21} /></span>
+          <span className="experience-choice-copy"><strong>Ask Spyro</strong><small>Open a separate chat to ask questions or work through an idea.</small></span>
+          <Icon name="arrow" size={18} className="experience-choice-arrow" />
+        </button>
+      </div>
+    </section>
+  );
+}
 
-const PLACEHOLDERS = [
-  "Build a task manager with a web UI and a SQLite database…",
-  "Make a playable browser game from my idea, then give me a link to test it…",
-  "Make me a URL shortener, then start it and give me the link…",
-  "Create a Next.js dashboard with dark mode and charts…",
-  "Write a Python CLI that renames files in bulk, with --dry-run…",
-  "Build a markdown notes app with tags and search…",
-  "Find the bug in this project and fix it with a test…",
-  "Scaffold an Express API with SQLite and write the endpoints…",
-  "Build a recipe site: search, filter and a detail page…",
-];
+export type HomeTemplateSuggestion = { label: string; prompt: string };
+export type HomeTemplate = {
+  slug: string;
+  name: string;
+  description: string;
+  category?: string;
+  thumbnail: string;
+  suggestions: HomeTemplateSuggestion[];
+};
 
-const CHAT_PLACEHOLDERS = [
-  "Why is my build failing only on this machine?",
-  "Explain how this project is structured…",
-  "What's the difference between these two approaches?",
-  "Review this code and tell me what you'd change…",
-  "Help me decide between these options…",
-];
+export type HomeProject = {
+  name: string;
+  path: string;
+  origin?: string;
+  fileCount?: number;
+  mtime?: number;
+};
 
-const CHAT_STARTERS: { icon: IconName; title: string; prompt: string }[] = [
-  { icon: "help", title: "Explain", prompt: "Explain what this project does and how it fits together." },
-  { icon: "bug", title: "Debug", prompt: "Find the bug in this project and explain why it happens." },
-  { icon: "plan", title: "Plan", prompt: "Plan a refactor of this codebase. Don't write code yet." },
-  { icon: "edit", title: "Review", prompt: "Review my current changes and point out problems." },
-];
-
-const SUGGESTIONS: { icon: IconName; title: string; prompt: string }[] = [
-  { icon: "landing", title: "Landing page", prompt: "Build a clean landing page for a coffee shop called Ember, with a menu section and a contact form." },
-  { icon: "api", title: "REST API", prompt: "Build a small REST API in Python with SQLite for tracking habits, including GET, POST and DELETE endpoints." },
-  { icon: "dashboard", title: "Dashboard", prompt: "Build a React dashboard that shows sales charts from a JSON file, with a dark theme and a date filter." },
-  { icon: "terminal", title: "CLI tool", prompt: "Build a Python CLI that renames video files in bulk and can be run with --dry-run first." },
-  { icon: "sparkles", title: "Next.js app", prompt: "Scaffold a Next.js app with a home page, about page and a shared layout, then start the dev server and give me the link." },
-  { icon: "bug", title: "Fix a bug", prompt: "Read this project, find the bug, and fix it with a test that proves it works." },
-  { icon: "chart", title: "Data tool", prompt: "Build a CLI that analyses a CSV and prints a summary with charts in the terminal." },
-  { icon: "automation", title: "Automation", prompt: "Write a script that watches a folder and moves new files into subfolders by type." },
-  { icon: "model", title: "Offline tool", prompt: "Build a single-page app that works fully offline with no external services." },
-  { icon: "chart", title: "Visualiser", prompt: "Build an interactive chart from sample data, with hover tooltips and a legend." },
-  { icon: "ide", title: "With a UI", prompt: "Build a small web app with a clean dark interface, then start the dev server and give me the link." },
+const QUICK_STARTS = [
+  { title: "Blog template", prompt: "Build a polished blog website with a home page, article cards, categories, and a sample article." },
+  { title: "Flashcards", prompt: "Build an interactive flashcard study app with decks, shuffle, flip cards, and progress tracking." },
+  { title: "Kanban board", prompt: "Build a drag-and-drop Kanban board with To Do, In Progress, and Done columns." },
+  { title: "To-do list app", prompt: "Build a clean to-do app with task creation, due dates, filters, and completion states." },
+  { title: "Game Studio", prompt: "Use Spyro's Game Studio workflow to help me create a playable game. Start with the smallest fun version, then build and run it so I can try it." },
+  { title: "Solitaire game", prompt: "Build a playable Solitaire card game with standard rules, undo, and a new game button." },
 ];
 
 export function HomeScreen({
   onSubmit,
+  onUseTemplate,
   busy,
   provider,
   providerLabel,
@@ -81,8 +64,13 @@ export function HomeScreen({
   attachments = [],
   onRemoveAttachment,
   uploadsPending = false,
+  allowModeChoice = false,
+  onOpenBuilder,
+  recentProjects = [],
+  onOpenProject,
 }: {
-  onSubmit: (text: string, mode: "idea" | "chat") => void;
+  onSubmit: (text: string, mode: "idea" | "chat", template?: HomeTemplate, referenceUrl?: string) => void;
+  onUseTemplate: (template: HomeTemplate) => void;
   onFiles?: (files: FileList | File[]) => void;
   attachments?: string[];
   onRemoveAttachment?: (index: number) => void;
@@ -92,30 +80,24 @@ export function HomeScreen({
   providerLabel?: string;
   onChangeProvider?: (p: string) => void;
   folder?: string;
+  /** Show the Build/Ask switch so one composer can start either workspace. */
+  allowModeChoice?: boolean;
+  /** Optional link to the Spyro Max Beta workspace powered by OpenHands. */
+  onOpenBuilder?: () => void;
+  recentProjects?: HomeProject[];
+  onOpenProject?: (project: HomeProject) => void;
 }) {
-  const [mode, setMode] = useState<"idea" | "chat">("idea");
   const [text, setText] = useState("");
-  const [placeholderIdx, setPlaceholderIdx] = useState(0);
-  const [ideaIdx, setIdeaIdx] = useState(0);
+  const [mode, setMode] = useState<"idea" | "chat">("idea");
+  const [referenceUrl, setReferenceUrl] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
   const pdfRef = useRef<HTMLInputElement>(null);
   const documentRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLInputElement>(null);
   const photoRef = useRef<HTMLInputElement>(null);
 
-  // Rotate the placeholder and the "something to build" hint so the box never
-  // reads as a dead end.
-  useEffect(() => {
-    const p = setInterval(() => setPlaceholderIdx((i) => (i + 1) % PLACEHOLDERS.length), 4200);
-    const d = setInterval(() => setIdeaIdx((i) => (i + 1) % IDEAS.length), 5200);
-    return () => {
-      clearInterval(p);
-      clearInterval(d);
-    };
-  }, []);
-
-  const [shuffled, setShuffled] = useState(() => SUGGESTIONS.slice(0, 4));
   const [expanding, setExpanding] = useState(false);
+
 
   const expandText = async () => {
     const t = text.trim();
@@ -125,7 +107,7 @@ export function HomeScreen({
       const res = await fetch("/api/expand-prompt", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: t, mode }),
+        body: JSON.stringify({ prompt: t, mode: "idea" }),
       });
       const data = await res.json();
       if (data?.expanded) setText(data.expanded);
@@ -136,22 +118,27 @@ export function HomeScreen({
     }
   };
   useEffect(() => {
-    const t = setInterval(() => {
-      const next = [...SUGGESTIONS].sort(() => Math.random() - 0.5).slice(0, 4);
-      setShuffled(next);
-    }, 9000);
-    return () => clearInterval(t);
-  }, []);
-
-  useEffect(() => {
     ref.current?.focus();
   }, []);
+
+  const inferMode = (value: string): "idea" | "chat" => {
+    const t = value.trim().toLowerCase();
+    if (!t) return "idea";
+    const build = /\b(build|create|make|add|implement|fix|refactor|design|generate|write|code|develop|ship|setup|set up|scaffold|clone|convert|turn|deploy|integrate|install|update|change|edit|remove|debug|test|launch|run)\b/.test(t)
+      || /\b(website|app|page|landing|component|dashboard|game|bot|api|script|plugin|feature)\b/.test(t);
+    const ask = /^(how|what|why|when|where|who|which|can you explain|could you explain|should i|is there|are there|do you|does|explain|tell me|help me understand|walk me through|compare|difference between|meaning of)\b/.test(t)
+      || (/\?$/.test(t) && !build);
+    if (ask && !build) return "chat";
+    return "idea";
+  };
 
   const submit = () => {
     const t = text.trim();
     if ((!t && !attachments.length) || busy || uploadsPending) return;
-    onSubmit(t, mode);
+    const chosen = allowModeChoice ? inferMode(t) : mode;
+    onSubmit(t, chosen, undefined, referenceUrl.trim());
     setText("");
+    setReferenceUrl("");
   };
 
   return (
@@ -159,22 +146,12 @@ export function HomeScreen({
       <div className="home-inner">
         <div className="home-hero">
           <span className="home-mark">
-            <DragonMark size={44} />
+            <DragonMark size={56} animated />
           </span>
-          <h1>{mode === "idea" ? "What should we build?" : "What do you want to talk about?"}</h1>
+          <h1>What can I help you build or figure out?</h1>
           <p className="home-tag">
-            {mode === "idea"
-              ? "Describe it in a sentence. Spyro Studio plans it, writes every file, runs it, and gives you the link."
-              : "Ask a question, review a decision, work through an idea. Nothing is created until you say so."}
+            One screen for chat and building. Describe what you want, or ask a question — Spyro will handle it here.
           </p>
-          <div className="home-mode-toggle" role="group" aria-label="Choose what to do">
-            <button type="button" className={mode === "idea" ? "active" : ""} aria-pressed={mode === "idea"} onClick={() => setMode("idea")}>
-              <Icon name="sparkles" size={15} /> Build something
-            </button>
-            <button type="button" className={mode === "chat" ? "active" : ""} aria-pressed={mode === "chat"} onClick={() => setMode("chat")}>
-              <span aria-hidden="true">◌</span> Ask Spyro
-            </button>
-          </div>
         </div>
 
         <div className="home-box">
@@ -199,29 +176,28 @@ export function HomeScreen({
                 submit();
               }
             }}
-            placeholder={mode === "idea" ? PLACEHOLDERS[placeholderIdx] : CHAT_PLACEHOLDERS[placeholderIdx % CHAT_PLACEHOLDERS.length]}
+            placeholder="How can I help you today?"
             rows={2}
             disabled={busy}
           />
-          {!text.trim() && mode === "idea" && (
-            <div className="home-spark" aria-hidden="true">
-              <span className="home-spark-label">or build</span>
-              <button
-                className="home-spark-idea"
-                onClick={() => setText(`Build ${IDEAS[ideaIdx]}…`)}
-                title="Use this idea"
-              >
-                {IDEAS[ideaIdx]}
-              </button>
-            </div>
-          )}
-
+          <label className="home-reference-url">
+            <Icon name="eye" size={15} />
+            <input
+              type="url"
+              value={referenceUrl}
+              onChange={(event) => setReferenceUrl(event.target.value)}
+              onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); submit(); } }}
+              placeholder="Design reference URL (optional)"
+              aria-label="Optional design reference URL"
+              disabled={busy}
+            />
+          </label>
           <div className="home-actions">
             <div className="home-upload-wrap">
               <DropdownMenu.Root>
                 <DropdownMenu.Trigger asChild>
                   <button type="button" className="home-upload" aria-label="Add files or photos" title="Add files or photos" disabled={busy || uploadsPending}>
-                    <span aria-hidden="true">＋</span><span>Add files</span>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8.5 12.5 5.9-5.9a3.5 3.5 0 0 1 5 5l-8.1 8.1a5.5 5.5 0 0 1-7.8-7.8l8.1-8.1" /></svg><span>Add files</span>
                   </button>
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Portal>
@@ -286,7 +262,7 @@ export function HomeScreen({
               </button>
               <button className="home-go" onClick={submit} disabled={(!text.trim() && !attachments.length) || busy || uploadsPending}>
                 <span className="home-go-label">
-                  {busy ? "Working…" : mode === "idea" ? "Build it" : "Ask"}
+                  {busy ? "Working…" : "Start"}
                 </span>{" "}
                 <span className="home-go-key">↵</span>
               </button>
@@ -294,38 +270,52 @@ export function HomeScreen({
           </div>
         </div>
 
-        {mode === "idea" && (
-          <button
-            type="button"
-            className="home-game-cta"
-            onClick={() => {
-              setText("Build a polished, playable browser game from this idea: a tiny space courier dodging asteroids and collecting glowing cargo. Use Phaser 4 with Vite, add keyboard and touch controls, a score, clear instructions, and a restart flow. Run the game, test it in the browser, and give me the playable URL in chat.");
-              ref.current?.focus();
-            }}
-            disabled={busy}
-          >
-            <span className="home-game-mark"><Icon name="game" size={20} /></span>
-            <span className="home-game-copy"><strong>Build a playable game</strong><span>Describe an idea in chat. Spyro builds it, opens a test preview, and gives you the link.</span></span>
-            <Icon name="arrow" size={17} className="home-game-arrow" />
-          </button>
+        <div className="home-quick-starts" aria-label="Quick start prompts">
+          {QUICK_STARTS.map((starter) => <button key={starter.title} type="button" disabled={busy} onClick={() => { setText(starter.prompt); ref.current?.focus(); }}>{starter.title}</button>)}
+        </div>
+
+        {recentProjects.length > 0 && (
+          <section className="home-recent-block" aria-label="Recent projects">
+            <div className="home-recent-heading">
+              <h2 className="home-starter-heading">Pick up where you left off</h2>
+              <span>Recent projects in this workspace</span>
+            </div>
+            <div className="home-recent-grid">
+              {recentProjects.slice(0, 4).map((project) => {
+                const age = project.mtime ? (() => {
+                  const seconds = Math.floor((Date.now() - project.mtime) / 1000);
+                  if (seconds < 60) return "just now";
+                  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+                  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+                  if (seconds < 86400 * 30) return `${Math.floor(seconds / 86400)}d ago`;
+                  return new Date(project.mtime).toLocaleDateString();
+                })() : "";
+                return (
+                  <button
+                    key={project.path}
+                    type="button"
+                    className="home-recent-card"
+                    onClick={() => onOpenProject?.(project)}
+                    title={project.path}
+                    disabled={busy}
+                  >
+                    <span className="home-recent-icon"><Icon name="folder" size={17} /></span>
+                    <span className="home-recent-copy">
+                      <strong>{project.name}</strong>
+                      <small>
+                        {age}
+                        {project.fileCount ? `${age ? " · " : ""}${project.fileCount} files` : ""}
+                      </small>
+                    </span>
+                    <Icon name="arrow" size={14} className="home-recent-arrow" />
+                  </button>
+                );
+              })}
+            </div>
+          </section>
         )}
 
-        <div className="home-grid">
-          {(mode === "idea" ? shuffled : CHAT_STARTERS).map((s) => (
-            <button
-              key={s.title}
-              className="home-card"
-              onClick={() => {
-                setText(s.prompt);
-                ref.current?.focus();
-              }}
-            >
-              <span className="home-card-icon"><Icon name={s.icon} size={18} /></span>
-              <span className="home-card-title">{s.title}</span>
-              <span className="home-card-sub">{s.prompt.slice(0, 74)}…</span>
-            </button>
-          ))}
-        </div>
+
 
         <p className="home-foot">
           Your files and provider settings stay on this device. {providerLabel ? `Connected to ${providerLabel}.` : ""}

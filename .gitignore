@@ -6,6 +6,7 @@ node_modules/
 server/dist/
 server/dist-bundle/
 web/dist/
+/web/public/max-builder/
 dist-desktop/
 dist-package/
 .desktop-stage/
@@ -20,6 +21,7 @@ desktop/electron-builder.json
 /claude-free-spyro-*.tar.gz
 
 # Local secrets and machine-specific state
+/.mcp.json
 .env
 .env.*
 !.env.example
@@ -29,3 +31,20 @@ desktop/electron-builder.json
 /deploy/public/*.tar.gz
 /deploy/public/*.AppImage
 /deploy/public/*.deb
+node_modules
+
+# Local / large / generated
+.pnpm-store/
+OpenHands-main/
+n8n-master/
+training-labputer-builder/
+.tmp-*
+*.AppImage
+packaging/runtime/bin/
+packaging/runtime/uv.exe
+packaging/runtime/uvx.exe
+server/cones-drive.png
+server/projects-panel.png
+.DS_Store
+__pycache__/
+*.pyc

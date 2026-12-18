@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
 import { DragonMark } from "./DragonMark";
+import { Icon } from "./Icon";
 
 function fmtMs(ms: number): string {
   if (!ms) return "";
@@ -11,11 +11,8 @@ function fmtMs(ms: number): string {
 }
 
 /**
- * Chain-of-thought for one turn.
- *
- * Sits directly above the answer it produced — not floating above the whole
- * conversation — and is labelled with how long the thinking took rather than a
- * character count, which tells the user nothing.
+ * A compact, user-facing activity indicator. Internal reasoning text is never
+ * presented as a transcript or progress ticker.
  */
 export function ThinkingBlock({
   text,
@@ -29,47 +26,17 @@ export function ThinkingBlock({
   live?: boolean;
   agent?: { name: string; avatar?: string };
 }) {
-  const [open, setOpen] = useState(!!live);
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const wasLive = useRef(!!live);
-
-  // Follow the stream while thinking.
-  useEffect(() => {
-    if (live && bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
-  }, [text, live]);
-
-  // Collapse when the answer starts arriving, unless the user opened it.
-  useEffect(() => {
-    if (wasLive.current && !live) setOpen(false);
-    wasLive.current = !!live;
-  }, [live]);
-
-  if (!text?.trim()) return null;
-
-  const label = live
-    ? agent ? `${agent.name} is thinking…` : "Thinking…"
-    : ms
-      ? `Thought for ${fmtMs(ms)}`
-      : "Thought";
+  if (!text?.trim() && !live) return null;
 
   return (
-    <div className={`thinking${live ? " live" : ""}`}>
-      <button className="thinking-head" onClick={() => setOpen((o) => !o)}>
-        <span className="thinking-caret">{open ? "▾" : "▸"}</span>
-        {live && agent ? (
+    <div className={`thinking-status${live ? " live" : " complete"}`} role={live ? "status" : undefined} aria-live={live ? "polite" : undefined}>
+      {live && agent ? (
           <span className="beta-agent-thinking-avatar" aria-hidden="true">
             {agent.avatar ? <img src={agent.avatar} alt="" /> : agent.name.slice(0, 1).toUpperCase()}
           </span>
-        ) : live && <span className="thinking-dragon" aria-hidden="true"><DragonMark size={15} /></span>}
-        <span className="thinking-label">{label}</span>
-        {!open && <span className="thinking-peek">{text.trim().slice(0, 90)}…</span>}
-      </button>
-      {open && (
-        <div className="thinking-body" ref={bodyRef}>
-          {text}
-          {live && <span className="thinking-cursor" />}
-        </div>
-      )}
+      ) : live ? <span className="thinking-dragon" aria-hidden="true"><DragonMark size={17} /></span> : <span className="thinking-complete-mark" aria-hidden="true"><Icon name="check" size={13} /></span>}
+      <span className="thinking-label">{live ? agent ? `${agent.name} is working` : "Working on your request" : ms ? `Thought for ${fmtMs(ms)}` : "Ready"}</span>
+      {live && <span className="thinking-dots" aria-hidden="true"><i /><i /><i /></span>}
     </div>
   );
 }

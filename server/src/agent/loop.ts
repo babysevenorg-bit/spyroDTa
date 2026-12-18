@@ -22,6 +22,7 @@ import type {
   BoardCapability,
   CollabCapability,
   SessionExportData,
+  PtyCapability,
 } from "../tools/index.js";
 import { buildSystemPrompt } from "./prompt.js";
 import { readAgentsMd, ensureAgentsMd } from "../tools/agents.js";
@@ -59,6 +60,7 @@ export interface AgentCapabilities {
   /** Build a provider for a profile-specific model override, when configured. */
   providerForModel?: (model: string) => Provider;
   shells?: ShellCapability;
+  pty?: PtyCapability;
   tasks?: TaskStoreCapability;
   skills?: SkillCapability;
   mcp?: McpCapability;
@@ -73,6 +75,9 @@ export interface AgentCapabilities {
   collab?: CollabCapability;
   /** Returns the currently active output style body (or ""). */
   getOutputStyle?: () => string;
+  /** Active agent role prompt (supervisor/researcher/builder/automation). */
+  getAgentRole?: () => string;
+  getWebAssetRules?: () => string;
   /** Capture a file's pre-edit state before a mutating tool changes it. */
   markEdit?: (absPath: string) => void;
   /** Per-provider API keys available to tools. */
@@ -85,7 +90,7 @@ export interface AgentCapabilities {
 
 /** Tools a subagent may never use (avoids infinite recursion / plan hijacking). */
 export interface MemoryCapability {
-  combine(): string;
+  combine(query?: string): string;
 }
 
 export interface PermissionCapability {
@@ -102,6 +107,12 @@ export interface HookCapability {
   load(cwd: string): void;
 }
 
+export interface GoalVerdict {
+  score: number;
+  complete: boolean;
+  missing: string;
+}
+
 export class Agent {
   messages: ChatMessage[] = [];
   todos = new TodoStore();
@@ -110,7 +121,10 @@ export class Agent {
   private currentUserRequest = "";
   private agentsMd = "";
   private permissionMode: "default" | "acceptEdits" | "plan" | "bypass" = "default";
-  private static readonly MAX_ACTIVE_SEARCH_TOOLS = 16;
+  // n8n's workflow+agent authoring pack needs more than the generic search
+  // budget. It is loaded only for explicit workflow/agent work and remains
+  // bounded so a turn cannot accumulate the entire MCP catalog.
+  private static readonly MAX_ACTIVE_SEARCH_TOOLS = 32;
   private currentMode: "assistant" | "build" = "assistant";
   /**
    * Keep discovered tools separate by mode so build tools do not inflate chat
@@ -140,11 +154,16 @@ export class Agent {
       return fresh;
     },
     () => this.coreTools(),
+    (tool) => this.currentMode === "build" || !["bash", "run_project", "computer_use"].includes(tool.name),
   );
 
   private coreTools(mode = this.currentMode): string[] {
     const core = mode === "build" ? [...CORE_TOOLS] : [...ASSISTANT_CORE_TOOLS];
-    for (const name of intentTools(this.currentUserRequest)) {
+    for (const name of intentTools(this.currentUserRequest).filter((tool) => mode === "build" || tool !== "run_project")) {
+      // MCP-backed intent tools are conditional on their server being
+      // connected. Missing optional tools should stay out of the model catalog
+      // instead of triggering the phantom-core diagnostic.
+      if (!this.tools.get(name)) continue;
       if (!core.includes(name)) core.push(name);
     }
     return core;
@@ -192,6 +211,7 @@ export class Agent {
       /\b(edit|change|modify|retouch|crop|enhance|restore|remove|replace|alter)\b/i.test(this.currentUserRequest);
     const out: Tool[] = [];
     for (const t of this.tools.all()) {
+      if (mode === "assistant" && ["bash", "run_project", "computer_use"].includes(t.name)) continue;
       // Image editing requires both a current-turn attachment and an explicit
       // edit request. This keeps the InvokeAI-only tool out of unrelated work.
       if (t.name === "edit_image" && !asksToEditImage) continue;
@@ -212,16 +232,42 @@ export class Agent {
    * Tools auto-approved by "accept edits" mode: file writes go through without
    * a prompt, while anything that executes (bash, git) still asks.
    */
-  private autoApproveTools = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+  private autoApproveTools = new Set([
+    "Write", "Edit", "MultiEdit", "NotebookEdit",
+    "write_file", "edit_file", "multi_edit", "notebook_edit",
+    "run_project",
+    "verify_project",
+    "todo_write",
+  ]);
+
+  private isSafeBashCommand(command: string): boolean {
+    const c = command.trim();
+    if (!c) return false;
+    // Never auto-approve privileged or destructive commands.
+    if (/(^|\s)sudo(\s|$)/.test(c)) return false;
+    if (/\b(rm\s+-rf\s+\/|mkfs|dd\s+if=|shutdown|reboot|poweroff|halt|:\(\)\s*\{|\bchmod\s+777\s+\/|chown\s+-R\s+.*\s+\/)\b/i.test(c)) return false;
+    if (/\b(curl|wget)\b[^\n|]*\|\s*(sh|bash|zsh|python|node)\b/i.test(c)) return false;
+    if (/\b(killall|pkill)\b/i.test(c)) return false;
+    if (/\bgit\s+push\b.*(--force|-f)\b/i.test(c)) return false;
+    // Common safe dev/build/read commands.
+    if (/^(ls|pwd|echo|cat|head|tail|wc|find|grep|rg|tree|which|whoami|date|env|printenv|node|python3?|npm|pnpm|yarn|bun|npx|git\s+(status|diff|log|branch|show|remote|rev-parse)|mkdir|cp|mv|touch|chmod\s+\+x)\b/.test(c)) return true;
+    if (/\b(npm|pnpm|yarn|bun)\s+(run|install|ci|test|build|dev|start)\b/.test(c)) return true;
+    if (/^(cd\s+[^;&|]+(\s+&&\s+|\s*)).+/.test(c)) return this.isSafeBashCommand(c.replace(/^cd\s+[^;&|]+(\s+&&\s+)?/, ""));
+    return false;
+  }
 
   /**
    * Whether a given tool skips the approval prompt in the current mode.
    * The mode is the single source of truth — deriving this from a global
    * `autoApprove` flag would let "accept edits" silently approve `bash`.
    */
-  private autoApprovesTool(name: string): boolean {
+  private autoApprovesTool(name: string, args?: any): boolean {
     if (this.permissionMode === "bypass") return true;
-    if (this.permissionMode === "acceptEdits") return this.autoApproveTools.has(name);
+    if (this.permissionMode === "acceptEdits") {
+      if (this.autoApproveTools.has(name)) return true;
+      if (name === "bash") return this.isSafeBashCommand(String(args?.command || ""));
+      return false;
+    }
     return false;
   }
 
@@ -304,6 +350,62 @@ export class Agent {
     const inputs = (state.todos || []).map((t: any) => ({ content: t.content, status: t.status }));
     this.todos.set(inputs);
   }
+
+  /** Answer a side question without tools or changing the conversation state. */
+  async askAgent(question: string): Promise<string> {
+    const askPrompt =
+      `Based on the conversation context, please answer this question concisely:\n\n` +
+      `Question: ${question}\n\nProvide a direct answer without using any tools.`;
+    const messages: ChatMessage[] = [
+      ...this.messages.slice(-10),
+      { role: "user", content: askPrompt },
+    ];
+    let response = "";
+    for await (const chunk of this.provider.chat(messages, [])) {
+      if (chunk.type === "text") response += chunk.text;
+    }
+    return response || "Unable to generate a response.";
+  }
+
+  /** Judge whether a stated objective is proven complete by this conversation. */
+  async evaluateGoal(objective: string): Promise<GoalVerdict> {
+    const messages: ChatMessage[] = [
+      {
+        role: "system",
+        content: "You are a strict completion judge. Assess only the conversation evidence and do not take actions.",
+      },
+      ...(this.summary ? [{ role: "assistant" as const, content: `Earlier conversation summary:\n${this.summary}` }] : []),
+      ...this.messages,
+      {
+        role: "user",
+        content:
+          `Audit the conversation against this objective:\n${objective}\n\n` +
+          "Mark complete only when the conversation provides evidence that every part of the objective is done. " +
+          "If the evidence is incomplete or uncertain, mark complete false and say what remains. " +
+          'Return only JSON: {"score": number from 0 to 1, "complete": boolean, "missing": "concise explanation"}.',
+      },
+    ];
+    let response = "";
+    for await (const chunk of this.provider.chat(messages, [])) {
+      if (chunk.type === "text") response += chunk.text;
+    }
+    const candidate = response.match(/\{[\s\S]*\}/)?.[0];
+    if (!candidate) return { score: 0, complete: false, missing: response.trim() || "The judge returned no verdict." };
+    try {
+      const parsed = JSON.parse(candidate) as Partial<GoalVerdict>;
+      const score = typeof parsed.score === "number" && Number.isFinite(parsed.score)
+        ? Math.max(0, Math.min(1, parsed.score))
+        : 0;
+      return {
+        score,
+        complete: parsed.complete === true,
+        missing: typeof parsed.missing === "string" ? parsed.missing : "The judge did not explain its verdict.",
+      };
+    } catch {
+      return { score: 0, complete: false, missing: "The judge returned an invalid JSON verdict." };
+    }
+  }
+
   reset(): void {
     this.messages = [];
     this.todos.clear();
@@ -344,10 +446,12 @@ export class Agent {
       {
         skills: this.opts.skills?.list().map((s) => `- ${s.name}: ${s.description}`).join("\n"),
         tasks: this.opts.tasks?.describe?.() || undefined,
-        memory: this.opts.memory?.combine(),
+        memory: this.opts.memory?.combine(this.currentUserRequest),
         commands: this.opts.commands?.catalog?.() || undefined,
         agents: this.opts.agents?.catalog?.() || undefined,
         outputStyle: this.opts.getOutputStyle?.() || undefined,
+        agentRole: this.opts.getAgentRole?.() || undefined,
+        webAssetRules: this.opts.getWebAssetRules?.() || undefined,
         extraDirs: (this.opts.extraDirs || []).join("\n"),
         mcpResources: this.opts.mcp?.allResources?.()
           ?.map((r) => `- [${r.server}] ${r.name}: ${r.uri}`)
@@ -356,6 +460,7 @@ export class Agent {
           ?.map((p) => `- [${p.server}] ${p.name}${p.description ? `: ${p.description}` : ""}`)
           .join("\n"),
         agentsMd: this.agentsMd,
+        preferences: (this.opts as any).preferences,
       },
       mode,
     );
@@ -379,6 +484,7 @@ export class Agent {
       emit: (e) => events.emit(e),
       callId,
       shells: this.opts.shells,
+      pty: this.opts.pty,
       tasks: this.opts.tasks,
       skills: this.opts.skills,
       mcp: this.opts.mcp,
@@ -448,6 +554,7 @@ export class Agent {
       restrictWorkspace: opts.isolatedWorkspace,
       // Subagents share resources but cannot spawn further subagents.
       shells: this.opts.shells,
+      pty: this.opts.pty,
       tasks: this.opts.tasks,
       skills: this.opts.skills,
       mcp: this.opts.mcp,
@@ -460,12 +567,15 @@ export class Agent {
       memberName: opts.memberName,
     });
 
+    const projectContext = this.agentsMd.trim()
+      ? `\n\n# Project instructions\n${this.agentsMd.trim()}`
+      : "";
     const preamble = opts.systemPrompt
       ? opts.systemPrompt
       : `You are a beta project agent invoked by the main agent to collaborate directly with the user on one task. ` +
         `Use ask_user when a meaningful decision or missing detail would change your work. Give concise progress updates, ` +
         `complete the task with your tools, and report concrete results and checks.`;
-    const prompt = `${preamble}\n\n# Task: ${opts.description}\n\n${opts.prompt}`;
+    const prompt = `${preamble}${projectContext}\n\n# Task: ${opts.description}\n\n${opts.prompt}`;
 
     let text = "";
     await sub.run(
@@ -578,6 +688,7 @@ export class Agent {
     const planningTools = [
       "read_file", "list_dir", "glob", "grep", "webfetch", "web_search", "git_status", "git_diff",
       "lsp_definition", "lsp_references", "lsp_hover", "lsp_diagnostics", "lsp_symbols",
+      "code_review", "visual_agent", "browser", "perf_profiler", "test_runner", "doctor",
       "board_post", "board_read",
     ];
     const runMemberTask = async (
@@ -1112,7 +1223,7 @@ export class Agent {
                 decision === "ask" ||
                 (decision === "default" &&
                   tool.requiresApproval &&
-                  !this.autoApprovesTool(call.name));
+                  !this.autoApprovesTool(call.name, call.arguments));
               let approved = true;
               let sudoPassword: string | undefined;
               if (needsAsk) {
@@ -1201,11 +1312,12 @@ function truncate(s: string, n: number): string {
 /** Keep oversized tool output out of subsequent prompts. The original result
  * is emitted to the UI before it is compacted for conversation history. */
 function compactToolResult(result: string): string {
-  const limit = 16_000;
+  const limit = 12_000;
   if (result.length <= limit) return result;
-  const half = Math.floor((limit - 160) / 2);
-  const omitted = result.length - half * 2;
-  return `${result.slice(0, half)}\n\n[… ${omitted} characters omitted from model context; full tool output remains in the run output …]\n\n${result.slice(-half)}`;
+  const head = Math.floor(limit * 0.65);
+  const tail = Math.floor(limit * 0.25);
+  const omitted = result.length - head - tail;
+  return `${result.slice(0, head)}\n\n[… ${omitted} chars omitted from model context to save tokens; full output was shown in run output …]\n\n${result.slice(-tail)}`;
 }
 
 function screenshotToolContent(result: string): { display: string; content: string | ContentPart[] } {

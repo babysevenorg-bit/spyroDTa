@@ -1,0 +1,4 @@
+:root { color: #202536; font-family: Inter, system-ui, sans-serif; }
+.saved-panel { max-width: 760px; margin: 3rem auto; padding: 2rem; }
+.saved-empty { min-height: 280px; display: grid; place-content: center; justify-items: center; border: 1px solid #d8dce5; border-radius: 18px; }
+.saved-icon { color: #6573a3; font-size: 3rem; }

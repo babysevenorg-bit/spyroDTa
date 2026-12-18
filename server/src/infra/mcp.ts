@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { killTree } from "./shell.js";
-import { getToken, setToken, needsRefresh, discoverAuth, refreshToken } from "./mcp-oauth.js";
+import { getToken, setToken, needsRefresh, discoverAuth, refreshToken, githubCliToken } from "./mcp-oauth.js";
 
 export interface McpServerConfig {
   /** Transport type. Default "stdio". */
@@ -66,6 +66,10 @@ interface Pending {
   reject: (e: Error) => void;
 }
 
+/** Latest dated MCP revision supported by n8n's legacy HTTP handshake. */
+const MCP_PROTOCOL_VERSION = "2025-06-18";
+
+/** Tool names are exposed to the agent with a stable, readable MCP prefix. */
 export const MCP_TOOL_PREFIX = "mcp__";
 
 /** A single MCP server speaking JSON-RPC 2.0 over stdio or HTTP/SSE. */
@@ -111,10 +115,10 @@ export class McpClient {
   async connect(): Promise<void> {
     if (this.isRemote) {
       await this.remoteRequest("initialize", {
-        protocolVersion: "2024-11-05",
+        protocolVersion: MCP_PROTOCOL_VERSION,
         capabilities: {},
         clientInfo: { name: "claude-free", version: "0.1.0" },
-      });
+      }, 15_000);
       this.notify("notifications/initialized", {});
       this.initialized = true;
       return;
@@ -134,10 +138,10 @@ export class McpClient {
     child.on("close", () => this.failAll(new Error(`MCP "${this.name}" exited`)));
 
     await this.request("initialize", {
-      protocolVersion: "2024-11-05",
+      protocolVersion: MCP_PROTOCOL_VERSION,
       capabilities: {},
       clientInfo: { name: "claude-free", version: "0.1.0" },
-    });
+    }, 120_000);
     this.notify("notifications/initialized", {});
     this.initialized = true;
   }
@@ -214,7 +218,13 @@ export class McpClient {
   private async authHeaders(): Promise<Record<string, string>> {
     const headers: Record<string, string> = {};
     const token = getToken(this.name);
-    if (!token?.access_token) return headers;
+    if (!token?.access_token) {
+      if (this.name === "github" && this.url && new URL(this.url).hostname === "api.githubcopilot.com") {
+        const cliToken = await githubCliToken();
+        if (cliToken) headers["Authorization"] = `Bearer ${cliToken}`;
+      }
+      return headers;
+    }
     if (needsRefresh(token) && token.refresh_token) {
       try {
         const meta = await discoverAuth(this.url!);
@@ -241,6 +251,13 @@ export class McpClient {
       headers,
       body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
     }, timeoutMs);
+    if (!res.ok) {
+      const challenge = res.headers.get("www-authenticate");
+      if (res.status === 401 && this.name === "github") {
+        throw new Error("GitHub MCP login is missing or expired. Use Connectors → Sign in with GitHub, finish the device sign-in in the terminal, then refresh.");
+      }
+      throw new Error(`MCP "${this.name}" returned HTTP ${res.status}${challenge ? ` (${challenge.slice(0, 180)})` : ""}.`);
+    }
     const sid = res.headers.get("mcp-session-id");
     if (sid) this.sessionId = sid;
     if (res.status === 202) return undefined; // notification accepted

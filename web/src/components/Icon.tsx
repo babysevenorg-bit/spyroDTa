@@ -6,7 +6,7 @@ export type IconName =
   | "database" | "market" | "eye" | "eyeOff" | "lock" | "warning" | "clock" | "credit"
   | "key" | "network" | "model" | "help" | "bug" | "plan" | "edit" | "landing" | "api"
   | "dashboard" | "automation" | "chart" | "terminal" | "chevron" | "check" | "plus" | "chat"
-  | "document" | "stop" | "sun" | "moon" | "arrow" | "video" | "game";
+  | "document" | "stop" | "sun" | "moon" | "arrow" | "video" | "game" | "globe" | "code" | "refresh";
 
 const paths: Record<IconName, ReactNode> = {
   send: <><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></>,
@@ -57,6 +57,9 @@ const paths: Record<IconName, ReactNode> = {
   arrow: <><path d="M5 12h14m-6-6 6 6-6 6"/></>,
   video: <><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></>,
   game: <><path d="M7 8h10a4 4 0 0 1 3.8 2.8l1.1 3.7a2.6 2.6 0 0 1-4.3 2.6L15 15H9l-2.6 2.1a2.6 2.6 0 0 1-4.3-2.6l1.1-3.7A4 4 0 0 1 7 8Z"/><path d="M7 10v4m-2-2h4m7-1h.01M18 13h.01"/></>,
+  globe: <><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18m0-18a15 15 0 0 0 0 18M4.5 7h15m-15 10h15"/></>,
+  code: <><path d="m8 8-4 4 4 4m8-8 4 4-4 4m-3-11-2 14"/></>,
+  refresh: <><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></>,
 };
 
 export function Icon({ name, size = 18, className, ...props }: { name: IconName; size?: number; className?: string } & Omit<SVGProps<SVGSVGElement>, "name" | "size">) {

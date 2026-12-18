@@ -24,6 +24,7 @@ Browsers can't run bash or touch the filesystem (security sandbox). Claude Code 
 - **Any model** — OpenRouter, Ollama (local, free), OpenAI, Anthropic, or any OpenAI-compatible endpoint (LM Studio, vLLM, Groq, DeepSeek, Together, Cerebras…)
 - **Real tools** — `bash`, `read_file`, `write_file`, `edit_file`, `glob`, `grep`, `list_dir`, `webfetch`
 - **Build games from chat** — describe a game idea, get a playable browser build, test it in Spyro's preview, and open the returned local URL
+- **Spyro Max Beta, powered by OpenHands, inside Studio** — open the OpenHands-powered app from onboarding or the home screen, with projects and previews served by Spyro's local server
 - **Install open-source apps from chat** — give Spyro an official GitHub repo or release link and ask it to inspect the install steps, install with approval, and help launch the app
 - **Streaming** responses with live tool-call cards
 - **Video results in chat** — inline MP4/WebM playback, seeking, and download for workspace exports
@@ -102,6 +103,70 @@ deleted after each case and are not written into the report. Use
 `npm run eval -- --case explain_project` to run one case, or add `--report path/to/report.json`
 to save a report for later comparison.
 
+### Agent Training Lab
+
+Run a separate, experimental local dashboard for Kiki, Max, and Nexus:
+
+```bash
+npm run build:training-lab
+npm run dev:training-lab
+```
+
+The launcher prints separate localhost URLs for the lab UI and API. It uses
+Spyro's existing provider, agent, and tool runtime, while each challenge runs
+in a disposable fixture workspace. Run scores, checks, coaching, and skill
+drafts are stored in the SQLite database
+`~/.claude-free/training-lab/training.sqlite`; older JSON run records are
+imported automatically once. The lab compares each challenge's first score
+with its latest score. The room supports serial challenge queues, focused or
+deep step budgets, cancellation, comparison runs with coaching enabled or
+disabled, and browsing retained failed workspaces. Coaching is fed into later prompts. You can draft a
+skill from an agent's results, review it in the lab, and explicitly promote it
+into `~/.claude-free/skills/` for Spyro to load. Every challenge must pass twice
+at 100% before skill drafting is enabled. Promotion does not update model weights
+or fine-tune a provider. Keep the lab process running while using the dashboard.
+
+The Kiki visual-iteration challenge adapts the preview, visual-editing, and
+version-history workflow highlighted by [Puter AI Builder](https://github.com/HeyPuter/builder): it builds a local fixture, checks a live preview, and records Git checkpoints. It does not install that project or publish anything.
+
+### Spyro Max Beta (OpenHands)
+
+`npm run dev` starts Spyro Studio and the OpenHands-powered Spyro Max Beta together. Max's web app is
+served on `http://localhost:3001`, and its Agent Server is started on
+`http://127.0.0.1:18000` before Max opens. The Studio home rail and builder
+popup open the live OpenHands app inside Studio. Stopping the Studio development
+launcher also stops the Max services.
+
+If Max's Vite frontend is too slow on a machine, build it once with
+`npm --prefix OpenHands-main run build:app`, then start the stack with
+`SPYRO_MAX_FRONTEND=static npm run dev`. This serves the generated frontend
+build; source edits require another build to appear.
+
+The default Max ports are 8000 (ingress), 18000 (Agent Server), 18001
+(automation), 19000 (editor), and 3001 (web app). Set `SPYRO_MAX_INGRESS_PORT`,
+`SPYRO_MAX_BACKEND_PORT`, `SPYRO_MAX_AUTOMATION_PORT`, or `SPYRO_MAX_WEB_PORT`
+before `npm run dev` to change them. Studio reserves
+these ports so project previews do not collide with Spyro Max.
+
+For isolated development of the extracted Builder frontend, start the training
+API and run `npm run dev:builder` separately:
+
+Start the training/API bridge first, then start the extracted Builder copy in a
+second terminal:
+
+```bash
+npm run build:training-lab
+npm run dev:training-lab
+# second terminal
+npm run dev:builder
+```
+
+Open the Builder URL printed by Vite (normally `http://127.0.0.1:4100`). This
+local copy uses Spyro's configured model through the loopback training API,
+requires no Puter sign-in, and stores project files in this browser's local
+storage. Puter hosting, workers, and publishing remain unavailable in local
+mode. The extracted source stays in `training-labputer-builder/builder-main`.
+
 By default, the local server also stores metadata-only run traces under
 `~/.claude-free/traces/`. Traces include model, timing, token, and tool-count
 metrics; they exclude prompts, responses, tool arguments, tool output, and
@@ -111,7 +176,8 @@ workspace paths. Set `SPYRO_DISABLE_RUN_TRACES=1` to disable local trace files.
 
 ```bash
 npm run dev
-# server on :8791, web on :5173 (proxies /ws and /api to the server)
+# API defaults to :8791 and UI to :5173; occupied ports are skipped.
+# Never use Spyro's active ports for apps or programs Spyro builds.
 ```
 
 ## Configuring a model

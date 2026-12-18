@@ -3,8 +3,9 @@ import type { ModelConfig } from "../config.js";
 import { DEFAULT_BASE_URLS } from "../config.js";
 import { OpenAICompatibleProvider } from "./openai.js";
 import { AnthropicProvider } from "./anthropic.js";
+import { FallbackProvider } from "./fallback.js";
 
-export function createProvider(
+function createSingleProvider(
   cfg: ModelConfig,
   reasoningEffort: "auto" | "low" | "medium" | "high" = "auto",
 ): Provider {
@@ -35,4 +36,15 @@ export function createProvider(
   });
 }
 
-export { OpenAICompatibleProvider, AnthropicProvider };
+export function createProvider(
+  cfg: ModelConfig,
+  reasoningEffort: "auto" | "low" | "medium" | "high" = "auto",
+): Provider {
+  const primary = createSingleProvider(cfg, reasoningEffort);
+  const fallbacks = (cfg.fallbacks || []).filter(Boolean);
+  if (!fallbacks.length) return primary;
+  const providers = [primary, ...fallbacks.map((f) => createSingleProvider({ ...cfg, ...f } as ModelConfig, reasoningEffort))];
+  return new FallbackProvider(providers);
+}
+
+export { OpenAICompatibleProvider, AnthropicProvider, FallbackProvider };

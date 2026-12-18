@@ -11,7 +11,8 @@ const SERVER = path.join(ROOT, "server");
 const ROOT_MODULES = path.join(ROOT, "node_modules");
 const SERVER_MODULES = path.join(SERVER, "node_modules");
 
-const RUNTIME_ROOTS = ["ws", "fast-glob", "qrcode", "exceljs", "pptxgenjs", "image-size", "sharp", "@huggingface/transformers"];
+const SERVER_PKG = JSON.parse(fs.readFileSync(path.join(SERVER, "package.json"), "utf8"));
+const RUNTIME_ROOTS = Object.keys(SERVER_PKG.dependencies || {});
 
 function collectDeps(roots = RUNTIME_ROOTS) {
   const found = new Map();

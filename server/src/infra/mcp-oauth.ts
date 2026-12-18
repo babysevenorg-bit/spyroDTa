@@ -1,7 +1,9 @@
 import { randomBytes, createHash } from "node:crypto";
+import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 /**
  * OAuth 2.1 support for remote MCP servers.
@@ -15,6 +17,21 @@ import { join } from "node:path";
  */
 
 const TOKEN_FILE = join(homedir(), ".claude-free", "mcp-tokens.json");
+const execFileAsync = promisify(execFile);
+
+/** Reuse the user's existing GitHub CLI session without exposing its token to the UI. */
+export async function githubCliToken(): Promise<string | undefined> {
+  try {
+    const { stdout } = await execFileAsync("gh", ["auth", "token", "--hostname", "github.com"], {
+      timeout: 5000,
+      maxBuffer: 4096,
+    });
+    const token = stdout.trim();
+    return token || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export interface StoredToken {
   access_token: string;

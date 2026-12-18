@@ -20,11 +20,29 @@ export interface PortInfo {
 /** Ports occupied by Spyro itself; project servers must never claim these. */
 export function spyroReservedPorts(): Set<number> {
   return new Set(
-    [8791, 5173, ...String(process.env.SPYRO_RESERVED_PORTS || "")
+    [8791, 5173, 4100, ...String(process.env.SPYRO_RESERVED_PORTS || "")
       .split(",")
       .map((value) => Number(value.trim()))]
       .filter((port) => Number.isInteger(port) && port > 0 && port <= 65535),
   );
+}
+
+/** Extract ports explicitly used by a command without mistaking package versions for ports. */
+export function explicitPortsFromCommand(command: string): Set<number> {
+  const ports = new Set<number>();
+  const patterns = [
+    /(?:--port|-p|port)\s*(?:=\s*|\s+)(\d{2,5})\b/gi,
+    /\b(?:PORT|HOST_PORT|SERVER_PORT|VITE_PORT)\s*=\s*["']?(\d{2,5})\b/gi,
+    /(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|\[::\])\s*:\s*(\d{2,5})\b/gi,
+    /\bhttp\.server\s+(\d{2,5})\b/gi,
+  ];
+  for (const pattern of patterns) {
+    for (const match of command.matchAll(pattern)) {
+      const port = Number(match[1]);
+      if (port > 1023 && port < 65536) ports.add(port);
+    }
+  }
+  return ports;
 }
 
 export function isSpyroReservedPort(port: number): boolean {

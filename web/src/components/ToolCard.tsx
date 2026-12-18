@@ -1,30 +1,62 @@
 import { useState } from "react";
+import { Icon, type IconName } from "./Icon";
+import { WebImageGallery, WebVideoGallery } from "./WebImages";
+import type { VideoResult, WebImageResult } from "../types";
 
 const LABELS: Record<string, string> = {
-  bash: "Bash",
-  read_file: "Read",
-  write_file: "Write",
-  edit_file: "Edit",
-  multi_edit: "MultiEdit",
-  multiedit: "MultiEdit",
-  glob: "Glob",
-  grep: "Grep",
-  list_dir: "List",
-  webfetch: "WebFetch",
-  web_search: "WebSearch",
-  task: "Task",
-  todo_write: "TodoWrite",
-  notebook_read: "NotebookRead",
-  notebook_edit: "NotebookEdit",
-  bash_output: "BashOutput",
-  kill_shell: "KillShell",
-  create_draw_report: "Designing in LibreOffice Draw",
+  bash: "Running a command",
+  read_file: "Reading a file",
+  write_file: "Creating a file",
+  edit_file: "Updating a file",
+  multi_edit: "Updating files",
+  multiedit: "Updating files",
+  glob: "Finding files",
+  grep: "Searching project files",
+  list_dir: "Reviewing a folder",
+  webfetch: "Reading a webpage",
+  web_search: "Searching the web",
+  search_web_and_images: "Finding images and sources",
+  search_youtube_videos: "Finding videos and sources",
+  task: "Working with a specialist agent",
+  todo_write: "Updating the task plan",
+  notebook_read: "Reading a notebook",
+  notebook_edit: "Updating a notebook",
+  bash_output: "Checking command output",
+  kill_shell: "Stopping a command",
+  create_draw_report: "Creating a visual report",
+  create_spreadsheet: "Building a spreadsheet",
+  create_presentation: "Creating a presentation",
+  create_writer_document: "Creating a document",
+  computer_use: "Working in a desktop app",
 };
 
 function label(name: string): string {
   if (LABELS[name]) return LABELS[name];
-  if (name.startsWith("mcp__")) return name;
-  return name.charAt(0).toUpperCase() + name.slice(1);
+  const clean = name.replace(/^mcp__/, "").replace(/__/g, " · ").replace(/[_-]+/g, " ");
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
+}
+
+function activityIcon(name: string): IconName {
+  if (/web_search|search_web_and_images|webfetch|browser|youtube/i.test(name)) return "globe";
+  if (/grep|glob|search/i.test(name)) return "search";
+  if (/bash|shell|command|computer/i.test(name)) return "terminal";
+  if (/spreadsheet/i.test(name)) return "chart";
+  if (/presentation|writer_document|document|file|notebook|draw/i.test(name)) return "document";
+  if (/edit|write|patch/i.test(name)) return "edit";
+  if (/task|agent|todo/i.test(name)) return "plan";
+  if (name.startsWith("mcp__")) return "plug";
+  return "sparkles";
+}
+
+function readableSummary(name: string, args: Record<string, any>): string {
+  const value = argSummary(name, args).trim();
+  if (name === "webfetch" && value) {
+    try {
+      const url = new URL(value);
+      return `${url.hostname}${url.pathname === "/" ? "" : url.pathname}`;
+    } catch { return value; }
+  }
+  return value;
 }
 
 function argSummary(name: string, args: Record<string, any>): string {
@@ -54,6 +86,7 @@ function argSummary(name: string, args: Record<string, any>): string {
     case "webfetch":
       return String(args.url || "");
     case "web_search":
+    case "search_web_and_images":
     case "task":
       return String(args.query || args.prompt || args.description || "");
     default: {
@@ -156,6 +189,8 @@ export function ToolCard({
   status,
   progress,
   diff,
+  images,
+  videos,
 }: {
   name: string;
   args: Record<string, any>;
@@ -163,6 +198,8 @@ export function ToolCard({
   status: "running" | "done" | "denied";
   progress?: string;
   diff?: string;
+  images?: WebImageResult[];
+  videos?: VideoResult[];
 }) {
   const [open, setOpen] = useState(false);
   const stats = diffStats(diff);
@@ -179,31 +216,49 @@ export function ToolCard({
             ? firstLine(result, name)
             : "Done";
 
-  const hasBody = Boolean(bodyDiff) || result !== undefined;
+  const hasBody = Boolean(bodyDiff) || result !== undefined || Boolean(images?.length);
+  const hasInlineImages = name === "search_web_and_images" && Boolean(images?.length);
+  const summary = readableSummary(name, args);
+  const statusLabel = status === "running" ? "Working" : status === "denied" ? "Not approved" : "Finished";
+  const webActivity = /web_search|search_web_and_images|webfetch|browser/i.test(name);
 
   return (
-    <div className="tool">
-      <div className="tool-line" onClick={() => hasBody && setOpen((o) => !o)}>
-        <span className={`tool-dot ${status}`}>⏺</span>
-        <span className="tool-call">
-          <span className="tool-name">{label(name)}</span>
-          <span className="tool-arg">({argSummary(name, args)})</span>
+    <div className={`tool tool-${status}`}>
+      <button type="button" className={`tool-line${hasBody ? " clickable" : ""}`} onClick={() => hasBody && setOpen((o) => !o)} aria-expanded={hasBody ? open : undefined} disabled={!hasBody}>
+        <span className={`tool-symbol ${status}${status === "running" && webActivity ? " web-live" : ""}`} aria-hidden="true"><Icon name={activityIcon(name)} size={17} className={`tool-activity-icon${status === "running" && webActivity ? " is-live-web" : ""}`} /></span>
+        <span className="tool-content">
+          <span className="tool-heading">
+            <span className="tool-name">{label(name)}</span>
+            <span className={`tool-status-label ${status}`}>{statusLabel}</span>
+          </span>
+          {summary && <span className="tool-arg">{summary}</span>}
         </span>
-        {status === "running" && <span className="tool-spinner" />}
-        {status === "denied" && <span className="tool-denied">denied</span>}
-        {hasBody && <span className="tool-chevron">{open ? "▾" : "▸"}</span>}
-      </div>
+        {status === "running" && <span className="tool-spinner" aria-hidden="true" />}
+        {hasBody && <Icon name="chevron" size={14} className={`tool-chevron-icon${open ? " open" : ""}`} />}
+      </button>
 
       {!open && (
         <div className="tool-out">
-          <span className="tool-elbow">⎿</span>
+          <span className={`tool-elbow ${status}`} aria-hidden="true">{status === "done" ? <Icon name="check" size={13} /> : status === "denied" ? <Icon name="warning" size={13} /> : null}</span>
           <span className="tool-preview">{preview}</span>
+        </div>
+      )}
+
+      {hasInlineImages && images && (
+        <div className="tool-body web-image-inline">
+          <WebImageGallery images={images} />
+        </div>
+      )}
+
+      {typeof name === "string" && name.startsWith("search_youtube") && videos && videos.length > 0 && (
+        <div className="tool-body web-image-inline">
+          <WebVideoGallery videos={videos} label={`Videos · ${String(args.query || "")}`} />
         </div>
       )}
 
       {open && hasBody && (
         <div className="tool-out">
-          <span className="tool-elbow">⎿</span>
+          <span className="tool-elbow details" aria-hidden="true" />
           <div className="tool-body">
             {status === "running" && progress && <div className="tool-progress">{progress}</div>}
             {bodyDiff && <Diff text={bodyDiff} />}

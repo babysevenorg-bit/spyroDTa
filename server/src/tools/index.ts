@@ -3,8 +3,10 @@ import { MCP_TOOL_PREFIX } from "../infra/mcp.js";
 import { bashTool } from "./bash.js";
 import { runProjectTool } from "./run-project.js";
 import { doctorTool } from "./doctor.js";
+import { verifyProjectTool } from "./verify.js";
 import { generateImageTool } from "./image.js";
 import { editImageTool } from "./invokeai.js";
+import { denoiseAudioTool } from "./denoise-audio.js";
 import { agentsTool } from "./agents.js";
 import { browserTool } from "./browser.js";
 import { expoStartTool, expoQrTool, expoInitTool, expoBuildTool, expoDoctorTool, expoInstallTool, expoStopTool } from "./expo.js";
@@ -17,12 +19,15 @@ import { codeReviewTool } from "./code-review.js";
 import { autoDocsTool } from "./auto-docs.js";
 import { themeTool } from "./theme.js";
 import { mobilePreviewTool } from "./mobile-preview.js";
+import { sharePreviewTool } from "./share-preview.js";
+import { publishProjectTool } from "./publish.js";
 import { collabTool } from "./collab.js";
 import { perfProfilerTool } from "./perf-profiler.js";
 import { voiceInputTool } from "./voice-input.js";
 import { multiModelTool } from "./multi-model.js";
 import { ollamaTool } from "./ollama.js";
 import { bashOutputTool, killShellTool } from "./shells.js";
+import { ptyTool } from "./pty.js";
 import { readTool } from "./read.js";
 import { writeTool } from "./write.js";
 import { editTool } from "./edit.js";
@@ -32,10 +37,21 @@ import { grepTool } from "./grep.js";
 import { lsTool } from "./ls.js";
 import { webfetchTool } from "./webfetch.js";
 import { webSearchTool } from "./websearch.js";
+import { researchBundleTool } from "./research-bundle.js";
+import { bragVideoTool } from "./brag-video.js";
+import { promoVideoTool } from "./promo-video.js";
+import { searchPublicApisTool } from "./public-apis.js";
+import { searchFreeLlmApisTool } from "./free-llm-apis.js";
+import { webScrapeTool } from "./webscrape.js";
+import { webScrapeBrowserTool } from "./webscrape-browser.js";
+import { scrapeWebImagesTool } from "./scrape-web-images.js";
+import { webImageSearchTool } from "./websearch-images.js";
+import { youtubeSearchTool } from "./youtube-search.js";
 import { todoTool } from "./todo.js";
 import { taskTool } from "./task.js";
 import { taskBoardTools } from "./tasks.js";
 import { skillTool, notifyTool } from "./skill.js";
+import { memoryTool } from "./memory.js";
 import { notebookReadTool, notebookEditTool } from "./notebook.js";
 import { exitPlanModeTool } from "./exitplan.js";
 import { cronTools } from "./cron.js";
@@ -43,6 +59,7 @@ import { askUserTool } from "./ask.js";
 import { gitStatusTool, gitDiffTool, gitLogTool } from "./git.js";
 import { gitBranchTool, gitCommitTool, gitStashTool, gitRemoteTool, gitPushTool, gitPullTool, gitWorktreeTool, gitConflictTool } from "./git-extra.js";
 import { mcpResourcesTool, mcpReadResourceTool, mcpPromptsTool, mcpPromptTool } from "./mcp.js";
+import { manageMcpTool } from "./mcp-manage.js";
 import { teamTool, boardPostTool, boardReadTool } from "./team.js";
 import { githubPrListTool, githubPrViewTool, githubPrDiffTool, githubPrReviewTool, githubIssueTool } from "./github.js";
 import { readPdfTool } from "./pdf.js";
@@ -56,6 +73,9 @@ function makeMcpTool(desc: McpTool): Tool {
     name: desc.name,
     description: `[MCP:${desc.server}] ${desc.description}`,
     parameters: desc.inputSchema || { type: "object", properties: {} },
+    // OfficeMCP can operate desktop applications through COM, including file
+    // edits and arbitrary Python actions; require a user approval for each call.
+    requiresApproval: desc.server.toLowerCase() === "officemcp",
     async execute(args, ctx) {
       if (!ctx.mcp) return "Error: MCP is not available.";
       return ctx.mcp.callTool(desc.server, desc.remoteName, args);
@@ -119,8 +139,10 @@ const BASE_TOOLS: Tool[] = [
   bashTool,
   runProjectTool,
   doctorTool,
+  verifyProjectTool,
   generateImageTool,
   editImageTool,
+  denoiseAudioTool,
   agentsTool,
   templateTool,
   computerUseTool,
@@ -131,6 +153,8 @@ const BASE_TOOLS: Tool[] = [
   autoDocsTool,
   themeTool,
   mobilePreviewTool,
+  sharePreviewTool,
+  publishProjectTool,
   collabTool,
   perfProfilerTool,
   voiceInputTool,
@@ -147,6 +171,7 @@ const BASE_TOOLS: Tool[] = [
   expoStopTool,
   bashOutputTool,
   killShellTool,
+  ptyTool,
   readTool,
   writeTool,
   editTool,
@@ -156,7 +181,14 @@ const BASE_TOOLS: Tool[] = [
   lsTool,
   webfetchTool,
   webSearchTool,
+  researchBundleTool,
+  webImageSearchTool,
+  youtubeSearchTool,
+  webScrapeTool,
+  webScrapeBrowserTool,
+  scrapeWebImagesTool,
   todoTool,
+  memoryTool,
   taskTool,
   skillTool,
   notifyTool,
@@ -181,6 +213,7 @@ const BASE_TOOLS: Tool[] = [
   mcpReadResourceTool,
   mcpPromptsTool,
   mcpPromptTool,
+  manageMcpTool,
   teamTool,
   boardPostTool,
   boardReadTool,
@@ -195,6 +228,10 @@ const BASE_TOOLS: Tool[] = [
   createPresentationTool,
   createWriterDocumentTool,
   createDrawReportTool,
+  bragVideoTool,
+  promoVideoTool,
+  searchPublicApisTool,
+  searchFreeLlmApisTool,
   lspDefinitionTool,
   lspReferencesTool,
   lspHoverTool,

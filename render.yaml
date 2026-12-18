@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: spyro-studio
+    runtime: node
+    plan: free
+    buildCommand: |
+      npm ci
+      npm -w web run build
+      npm -w server run build
+    startCommand: bash scripts/render-start.sh
+    healthCheckPath: /api/state
+    envVars:
+      - key: NODE_VERSION
+        value: 22.15.0
+      - key: PROVIDER
+        value: nvidia
+      - key: MODEL
+        value: nvidia/nemotron-3.5-lightning-30b-a3b
+      - key: BASE_URL
+        value: https://integrate.api.nvidia.com/v1
+      # Set this in the Render dashboard (keep it secret):
+      - key: NVIDIA_API_KEY
+        sync: false
+      # Optional: set a secret token to protect your hosted instance.
+      # Access via https://your-app.onrender.com/?token=<your-token>
+      - key: SPYRO_AUTH_TOKEN
+        sync: false
+      # Writable working directory for projects/sessions.
+      - key: CLAUDE_FREE_CWD
+        value: /tmp/spyro-workspace

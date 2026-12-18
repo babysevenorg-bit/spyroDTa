@@ -8,6 +8,7 @@ export interface ShellHandle {
   cwd: string;
   pid?: number;
   output: string;
+  lastOutputAt: number;
   /** How many bytes of `output` the agent has already consumed. */
   readOffset: number;
   done: boolean;
@@ -37,14 +38,21 @@ export class ShellManager {
   /** Pending SIGKILL escalations for interrupted (SIGINT) shells. */
   private escalations = new Map<string, NodeJS.Timeout>();
 
+  /** Find an already-running shell for the same command+cwd (prevents duplicate installs/servers). */
+  findRunning(command: string, cwd: string): ShellHandle | undefined {
+    const norm = command.trim();
+    return [...this.shells.values()].find((h) => !h.done && h.cwd === cwd && h.command.trim() === norm);
+  }
+
   /** Start a command in the background and return immediately. */
-  start(command: string, cwd: string, timeoutMs = 120000, signal?: AbortSignal, stdinInput?: string, envOverrides?: Record<string, string>): ShellHandle {
+  start(command: string, cwd: string, timeoutMs = 120000, signal?: AbortSignal, stdinInput?: string, envOverrides?: NodeJS.ProcessEnv, argv?: string[], displayCommand?: string): ShellHandle {
     const id = `sh_${randomUUID().slice(0, 8)}`;
     const handle: ShellHandle = {
       id,
-      command,
+      command: displayCommand || command,
       cwd,
       output: "",
+      lastOutputAt: Date.now(),
       readOffset: 0,
       done: false,
       exitCode: null,
@@ -67,12 +75,16 @@ export class ShellManager {
     const sudoCommand = stdinInput !== undefined
       ? command.replace(/^(\s*)sudo\b/, "$1sudo -S -p '' --")
       : command;
-    const sh = shellArgv(sudoCommand);
+    const sh = argv ? { command: sudoCommand, args: argv } : shellArgv(sudoCommand);
     // A terminal shows output as it happens; a pipe makes many runtimes block
     // until 8KB or exit. Unbuffer Python (and friends) so a dev server's banner
     // arrives immediately instead of never.
     const child = spawn(sh.command, sh.args, {
       cwd,
+      // Give each managed command its own POSIX process group. killTree signals
+      // the group so timeout, Stop, and Ctrl+C also terminate npm/pip and their
+      // grandchildren instead of leaving them orphaned behind the shell.
+      detached: process.platform !== "win32",
       env: shellEnvironment(process.env, { PYTHONUNBUFFERED: "1", UNBUFFERED: "1", ...envOverrides }),
     });
     if (stdinInput !== undefined && child.stdin) {
@@ -91,6 +103,7 @@ export class ShellManager {
 
     const append = (s: string) => {
       handle.output += s;
+      handle.lastOutputAt = Date.now();
       if (handle.output.length > MAX_OUTPUT) {
         const overflow = handle.output.length - MAX_OUTPUT;
         handle.output = handle.output.slice(overflow);
@@ -154,6 +167,14 @@ export class ShellManager {
       done: h.done,
       exitCode: h.exitCode,
     };
+  }
+
+  write(id: string, input: string): boolean {
+    const proc = this.procs.get(id);
+    const h = this.shells.get(id);
+    if (!proc?.stdin?.writable || !h || h.done) return false;
+    proc.stdin.write(input);
+    return true;
   }
 
   /**

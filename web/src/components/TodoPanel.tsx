@@ -14,11 +14,10 @@ export interface Todo {
 export function TodoPanel({ todos }: { todos: Todo[] }) {
   const done = todos.filter((t) => t.status === "completed").length;
   const active = todos.find((t) => t.status === "in_progress");
+  const complete = todos.length > 0 && done === todos.length;
   const pct = todos.length ? Math.round((done / todos.length) * 100) : 0;
-  const complete = done === todos.length;
 
   const [open, setOpen] = useState(true);
-  // Auto-collapse when the whole plan finishes, unless the user reopened it.
   useEffect(() => {
     if (complete) setOpen(false);
     else setOpen(true);
@@ -26,29 +25,33 @@ export function TodoPanel({ todos }: { todos: Todo[] }) {
 
   return (
     <div className={`plan-card${complete ? " done" : ""}`}>
-      <button className="plan-head" onClick={() => setOpen((o) => !o)}>
-        <span className="plan-caret">{open ? "▾" : "▸"}</span>
-        <span className="plan-label">
-          {complete ? "Plan complete" : active ? "Working" : "Plan"}
+      <button type="button" className="plan-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span className="plan-head-left">
+          <span className={`plan-status-dot${complete ? " done" : active ? " live" : ""}`} aria-hidden="true" />
+          <span className="plan-label">{complete ? "Plan complete" : active ? "Working on plan" : "Plan"}</span>
         </span>
-        <span className="plan-active">{open && active ? active.content : ""}</span>
-        <span className="plan-count">
-          {done}/{todos.length}
+        <span className="plan-head-right">
+          <span className="plan-count">{done}/{todos.length}</span>
+          <span className="plan-caret">{open ? "▾" : "▸"}</span>
         </span>
       </button>
 
-      <div className="plan-bar">
-        <span className="plan-bar-fill" style={{ width: `${pct}%` }} />
+      <div className="plan-progress" aria-hidden="true">
+        <span className="plan-progress-bar" style={{ width: `${pct}%` }} />
       </div>
 
       {open && (
         <ol className="plan-list">
-          {todos.map((t) => (
+          {todos.map((t, i) => (
             <li key={t.id} className={`plan-step ${t.status}`}>
               <span className="plan-dot">
-                {t.status === "completed" ? <Icon name="check" size={13} /> : t.status === "in_progress" ? <Icon name="chevron" size={13} /> : "·"}
+                {t.status === "completed" ? <Icon name="check" size={13} /> : t.status === "in_progress" ? <span className="plan-dot-pulse" /> : <span className="plan-index">{i + 1}</span>}
               </span>
-              <span className="plan-text">{t.content}</span>
+              <span className="plan-text-wrap">
+                <span className={`plan-text${t.status === "in_progress" ? " working" : ""}`} title={t.content}>{t.content}</span>
+                {t.status === "in_progress" && <span className="plan-badge live">In progress</span>}
+                {t.status === "completed" && <span className="plan-badge done">Done</span>}
+              </span>
             </li>
           ))}
         </ol>

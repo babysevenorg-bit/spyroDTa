@@ -17,6 +17,9 @@ const MIME: Record<string, string> = {
   ".csv": "text/csv",
   ".txt": "text/plain",
   ".md": "text/markdown",
+  ".html": "text/html",
+  ".htm": "text/html",
+  ".svg": "image/svg+xml",
   ".mp4": "video/mp4",
   ".webm": "video/webm",
 };
@@ -53,7 +56,7 @@ export function artifactsMentionedByShell(output: string, cwd: string, protected
   if (requireSuccessfulExitCode && !/\[exit code: 0\]\s*$/.test(output)) return [];
   const root = resolve(cwd);
   const candidates = new Set<string>();
-  const pattern = /(?:[A-Za-z0-9_.-]+[\\/])*[A-Za-z0-9_.-]+\.(?:pdf|zip|xlsx|pptx|docx|csv|txt|md|mp4|webm)\b/gi;
+  const pattern = /(?:[A-Za-z0-9_.-]+[\\/])*[A-Za-z0-9_.-]+\.(?:pdf|zip|xlsx|pptx|docx|csv|txt|md|html?|svg|mp4|webm)\b/gi;
   for (const match of output.matchAll(pattern)) {
     const text = match[0];
     candidates.add(resolve(root, text));

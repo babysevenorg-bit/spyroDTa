@@ -18,11 +18,29 @@ export const bashOutputTool: Tool = {
     required: ["shell_id"],
   },
   async execute(args, ctx) {
-    if (!ctx.shells) return "Error: background shells are not available.";
     const id = String(args.shell_id || "");
     const since = args.since_offset === undefined ? undefined : Number(args.since_offset);
+    if (id.startsWith("pty:")) {
+      if (!ctx.pty) return "Error: PTY is not available.";
+      const r = ctx.pty.read(id.slice(4), since);
+      if (!r) return `Error: no PTY session with id "${id.slice(4)}".`;
+      if (r.output || r.done) ctx.emit({ type: "max_bash_output", shell_id: id, stdout: r.output, stderr: "", exit_code: r.done ? r.exitCode : null, done: r.done });
+      const status = r.done ? `[finished, exit code ${r.exitCode}]` : "[still running]";
+      return `Shell ${id} ${status} (read offset ${r.offset})\n${r.output || "(no new output)"}`;
+    }
+    if (!ctx.shells) return "Error: background shells are not available.";
     const res = ctx.shells.read(id, since);
     if (!res) return `Error: no shell with id "${id}".`;
+    if (res.output || res.done) {
+      ctx.emit({
+        type: "max_bash_output",
+        shell_id: id,
+        stdout: res.output,
+        stderr: "",
+        exit_code: res.done ? res.exitCode : null,
+        done: res.done,
+      });
+    }
     const status = res.done
       ? `[finished, exit code ${res.exitCode}]`
       : "[still running]";
@@ -42,8 +60,13 @@ export const killShellTool: Tool = {
     required: ["shell_id"],
   },
   async execute(args, ctx) {
-    if (!ctx.shells) return "Error: background shells are not available.";
     const id = String(args.shell_id || "");
+    if (id.startsWith("pty:")) {
+      if (!ctx.pty) return "Error: PTY is not available.";
+      const ok = ctx.pty.kill(id.slice(4));
+      return ok ? `Killed PTY session ${id.slice(4)}.` : `Error: no running PTY session with id "${id.slice(4)}".`;
+    }
+    if (!ctx.shells) return "Error: background shells are not available.";
     const handle = ctx.shells.get?.(id);
     if (handle?.done) return `Shell ${id} already finished (exit code ${handle.exitCode}).`;
     const ok = ctx.shells.kill(id);

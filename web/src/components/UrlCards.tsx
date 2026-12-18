@@ -23,6 +23,8 @@ const NAME_FOR_PORT: Record<string, string> = {
   "5500": "Live Server",
 };
 
+const IGNORED_PORTS = new Set(["8791", "4100"]);
+
 function labelFor(url: string): string {
   const port = (() => {
     const m = url.match(/:(\d+)/);
@@ -50,10 +52,20 @@ export function useFoundUrls(items: unknown[], extraText = ""): FoundUrl[] {
       const withScheme = text.replace(/(?<!:\/\/)\b(?:localhost|127\.0\.0\.1):(\d{2,5})\b/g, "http://localhost:$1");
       const matches = withScheme.match(/https?:\/\/[^\s"'`<>)\]]+/gi) || [];
       for (const raw of matches) {
-        const url = tidy(raw);
-        if (!LOCAL.test(url)) continue;
-        if (seen.has(url)) continue;
-        seen.set(url, { url, label: labelFor(url), source });
+        const candidate = tidy(raw);
+        if (!LOCAL.test(candidate)) continue;
+        try {
+          const parsed = new URL(candidate);
+          const port = parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+          // Spyro's own servers and artifact-preview links are not "local app servers".
+          if (IGNORED_PORTS.has(port)) continue;
+          if (parsed.pathname.startsWith("/preview/")) continue;
+          // A port is the identity of a local dev server. Ignore changing
+          // paths, slash variants, and localhost/127.0.0.1 aliases in logs.
+          const url = `${parsed.protocol}//localhost:${port}/`;
+          seen.delete(url);
+          seen.set(url, { url, label: labelFor(url), source });
+        } catch { /* ignore malformed local URLs */ }
       }
     };
 
@@ -70,7 +82,10 @@ export function useFoundUrls(items: unknown[], extraText = ""): FoundUrl[] {
     }
     if (extraText) consider(extraText, "output");
 
-    return [...seen.values()];
+    // Transcript history can contain server URLs from earlier projects. Keep
+    // only the most recently announced endpoint for the active build.
+    const latest = [...seen.values()].at(-1);
+    return latest ? [latest] : [];
   }, [items, extraText]);
 }
 
@@ -98,16 +113,27 @@ export function UrlCards({
     }
   };
 
+  const urlKey = urls.map((item) => item.url).join("|");
   useEffect(() => {
-    if (urls.length) check(urls[urls.length - 1].url);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [urls.length]);
+    let cancelled = false;
+    setState({});
+    for (const item of urls) {
+      setState((s) => ({ ...s, [item.url]: "checking" }));
+      void fetch(`/api/probe?url=${encodeURIComponent(item.url)}`, { cache: "no-store" })
+        .then((res) => res.json())
+        .then((data) => { if (!cancelled) setState((s) => ({ ...s, [item.url]: data.up ? "up" : "down" })); })
+        .catch(() => { if (!cancelled) setState((s) => ({ ...s, [item.url]: "down" })); });
+    }
+    return () => { cancelled = true; };
+  // urlKey intentionally tracks the normalized local servers, not transcript identity.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlKey]);
 
   if (urls.length === 0) return null;
 
   return (
     <div className="url-cards">
-      {urls.map((u) => (
+      {urls.filter((u) => state[u.url] === "up" || state[u.url] === "checking").map((u) => (
         <div key={u.url} className="url-card">
           <div className="url-card-main">
             <span className={`url-dot ${state[u.url] ?? "unknown"}`} />

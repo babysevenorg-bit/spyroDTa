@@ -1,0 +1,1916 @@
+{
+  "templates": [
+    {
+      "slug": "auto-repair",
+      "name": "Auto Repair Shop Website",
+      "version": "e2df82efee95",
+      "description": "Built for auto repair shops taking drop-off bookings.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/auto-repair.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/battery.jpg",
+        "photos/brakes-lift.jpg",
+        "photos/diagnostics.jpg",
+        "photos/engine-bay.jpg",
+        "photos/hero-lift.jpg",
+        "photos/shop-floor.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Make it my shop",
+          "prompt": "Change the shop name, phone, email, address, license, number of bays and technicians, timezone and opening hours to mine. Here are my details: "
+        },
+        {
+          "label": "Set my prices",
+          "prompt": "Update the services, their price ranges, time in the shop and the vehicle type price factors to my prices: "
+        },
+        {
+          "label": "Update my specials",
+          "prompt": "Replace the coupons with my current offers, with an end date for each: "
+        },
+        {
+          "label": "Use my shop photos",
+          "prompt": "Replace the stock photos and sample jobs with my own. I will upload the photos and tell you the vehicle, mileage, problem, fix and total for each job."
+        },
+        {
+          "label": "Save bookings",
+          "prompt": "Make the booking form save each drop-off instead of opening an email, and add a private page where only I can see them, sorted by drop-off day."
+        }
+      ],
+      "instructions": "This project is a website for an independent auto repair shop. Content lives as data at the top of app.js; keep it there when making changes:\n- BUSINESS holds the name, phone, email, address, street, license, bays, technicians, makes, rating and timezone, and fills every place they appear. Change contact details there, not in the HTML. When the shop, town or prices change, also update the <title> and meta description in index.html, which are static.\n- SERVICES and VEHICLES are the price list. The quick quote, service cards, booking form and work order all read them. Prices are typical ranges, not fixed quotes: keep the wording that the shop confirms the price and the customer approves it before work starts.\n- LIGHTS is the warning light guide. Keep the safety advice for red lights (oil pressure, temperature, brakes, a flashing check engine light): stop when safe, do not keep driving, call the shop or a tow.\n- HOURS and BOOKING drive the open/closed status and the drop-off days, in BUSINESS.timezone. A booking is a request the shop confirms, not a guaranteed slot, unless a real booking backend is added.\n- ENQUIRY is where bookings go: endpoint (a JSON POST) if set, otherwise an email to ENQUIRY.email or BUSINESS.email. Ask the user for their own destination; never leave example.com in a published site.\n- The reviews, rating, review count, specials, jobs, license number and photos are placeholders, and SAMPLE_CONTENT = true labels them on the page. Never invent reviews, ratings, certifications (such as ASE), warranties, offers or job details for the user's real shop; ask for real ones, or remove what they do not have. Set SAMPLE_CONTENT to false only once those are the user's own.\n- Keep the call and booking buttons easy to reach on a phone, including the bar fixed to the bottom of small screens."
+    },
+    {
+      "slug": "bakery",
+      "name": "Bakery",
+      "version": "ef4f140138ac",
+      "description": "A night-shift bakery site with a live oven board, a price list, pickup pre-orders and cake orders.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/bakery.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "images/baguette.jpg",
+        "images/bakers.jpg",
+        "images/bun.jpg",
+        "images/cake.jpg",
+        "images/cookie.jpg",
+        "images/credits.txt",
+        "images/croissant.jpg",
+        "images/hero.jpg",
+        "images/painchoc.jpg",
+        "images/rolls.jpg",
+        "images/rye.jpg",
+        "images/sourdough.jpg",
+        "index.html",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my bakery details",
+          "prompt": "Replace Small Hours with my bakery: name, address, phone, opening hours and the bakes on the oven board."
+        },
+        {
+          "label": "Update the counter",
+          "prompt": "Update the counter price list with my own breads, pastries and prices, and set the photos to match."
+        },
+        {
+          "label": "Change the bake times",
+          "prompt": "Change the oven board schedule to my own bake times and how many of each come out of the oven."
+        },
+        {
+          "label": "Add a wholesale page",
+          "prompt": "Add a wholesale section for cafes and restaurants with a standing-order enquiry form."
+        },
+        {
+          "label": "Match my colors",
+          "prompt": "Change the color palette and fonts to match my bakery's brand, keeping the dark night-shift look."
+        }
+      ],
+      "instructions": "- All bakery content lives in the data objects at the top of app.js (BAKERY, HOURS, BAKES, COUNTER, CAKES). Change content there, not in the markup.\n- The oven board statuses, the open/closed pill and the pickup slots are computed from HOURS and BAKES against the visitor's clock. Keep them data-driven.\n- Pre-orders, cake orders and the \"text me\" list are saved in the visitor's browser (localStorage) until a real backend is added.\n- Keep the type pairing (Big Shoulders Display + IBM Plex Mono) unless the user asks for different fonts."
+    },
+    {
+      "slug": "barbershop",
+      "name": "Barbershop Website",
+      "version": "74c58d2b7042",
+      "description": "Barbershop website with services, barbers and chair booking.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/barbershop.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/barber-1.jpg",
+        "photos/barber-2.jpg",
+        "photos/barber-3.jpg",
+        "photos/cut-buzz.jpg",
+        "photos/cut-design.jpg",
+        "photos/cut-mid-fade.jpg",
+        "photos/cut-scissor.jpg",
+        "photos/cut-taper-beard.jpg",
+        "photos/hero.jpg",
+        "photos/hot-towel-shave.jpg",
+        "photos/pole.jpg",
+        "photos/shop.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Make it my shop",
+          "prompt": "Change the shop name, phone, email, Instagram, address, parking, hours and time zone to mine. Here are my details: "
+        },
+        {
+          "label": "Set my menu and prices",
+          "prompt": "Replace the sample services with my menu. Here are my services with their prices and how long each takes: "
+        },
+        {
+          "label": "Add my barbers",
+          "prompt": "Replace the sample barbers with my team. I will upload a photo of each and tell you their name, chair, specialties and the days they cut."
+        },
+        {
+          "label": "Use my booking page",
+          "prompt": "Send every \"Book a chair\" button to my booking page instead of the request form. The link is: "
+        },
+        {
+          "label": "Save requests",
+          "prompt": "Make the booking form save each request instead of opening an email, and add a private page where only my barbers can see them, filtered by barber and day."
+        }
+      ],
+      "instructions": "This project is a website for a barbershop. Content lives as data at the top of app.js; keep it there when making changes:\n- SHOP holds the name, contact details, Instagram, rating, time zone and booking link (bookingUrl), and fills every place they appear. Change them there, not in the HTML. When the shop, its city or its services change, also update the <title>, meta description, hero headline and hero text in index.html, which are static.\n- HOURS drives the open-now line, the hours table, the walk-in wait (WALK_INS) and the days the booking form offers, in SHOP.timeZone.\n- SERVICES is the menu. \"Your visit\" and the booking form share one list of chosen services and add up their minutes and prices. Each BARBERS entry lists the days they cut, and the form only offers those days. Each LOOKBOOK look names SERVICES ids and a BARBERS id. Keep these links when adding services, barbers or looks.\n- The shop, barbers, bios, prices, rating, review count, reviews and walk-in waits are samples, and SAMPLE_CONTENT = true labels them on the page. Never invent reviews, ratings or awards for the user's real shop; ask for real ones, or remove what they do not have. Set SAMPLE_CONTENT to false only once they are the user's own.\n- The photos in photos/ are stock images of other shops. Suggest replacing them with the shop's own barbers, cuts and interior.\n- Keep the call, directions and book buttons easy to reach on a phone, including the bar fixed to the bottom of small screens."
+    },
+    {
+      "slug": "bookkeeping-service",
+      "name": "Bookkeeping Service",
+      "version": "51f868102382",
+      "description": "A one-page site for a bookkeeping firm, with a live monthly quote builder, a sample month-end report and a free call booking form.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/bookkeeping-service.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my firm details",
+          "prompt": "Replace the sample firm name, city, phone number, email, hours and bookkeepers with my own. Ask me for the details first."
+        },
+        {
+          "label": "Match my prices",
+          "prompt": "Update the quote builder to my own prices: the monthly fee for each expense range, the per-account fee, each add-on and the catch-up rate. Ask me for the numbers."
+        },
+        {
+          "label": "Save call requests",
+          "prompt": "Save every free call request, with its quote, to a private list only I can see, instead of opening an email."
+        },
+        {
+          "label": "Add a document upload",
+          "prompt": "Add a page where clients sign in and upload their receipts and bank statements for their bookkeeper."
+        },
+        {
+          "label": "Add a resources page",
+          "prompt": "Add a resources page with three short guides for small business owners: a month-end checklist, common deductible expenses, and getting ready for tax season."
+        }
+      ],
+      "instructions": "- The firm's details, services, prices, the sample books in the hero, the sample report, reviews, team and questions are plain data at the top of app.js. Change content there rather than in index.html, and keep each list's shape so the page keeps rendering from it.\n- PRICING is the only source of prices. The quote receipt, the booking summary and the email draft all read from it, and the \"from\" prices on the service cards should match it. Keep the monthly total, the yearly discount and the one-time catch-up fee as separate lines.\n- The hero is a sample bank reconciliation. Its statement and books totals are computed from HERO_LEDGER.rows, so change the rows, never the totals.\n- Call requests go to BUSINESS.formEndpoint when it is set, and otherwise open an email draft to BUSINESS.email. Never say a call is booked when only an email draft was opened.\n- Unless the user asks for a different look, keep the ledger pad style: pale green paper, forest green ink, red pencil only for tick marks, stamps and small notes, and totals on a double underline."
+    },
+    {
+      "slug": "car-wash",
+      "name": "Car Wash",
+      "version": "b4bca82998e7",
+      "description": "A bold tunnel car wash site: buy a wash code online, an Unlimited plan calculator, detail bay booking and a live wait board.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/car-wash.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "images/exit-door.jpg",
+        "images/rinse-sheet.jpg",
+        "images/tunnel-light.jpg",
+        "images/tunnel-suds.jpg",
+        "index.html",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my wash details",
+          "prompt": "Replace the business name, address, phone, hours and wash prices in app.js with the details of my car wash, which I will paste next."
+        },
+        {
+          "label": "Add a second location",
+          "prompt": "Add a second wash location with its own address and hours, and let visitors switch between locations on the lane board and in the hours section."
+        },
+        {
+          "label": "Add gift cards",
+          "prompt": "Add a gift card section where visitors pick an amount and a wash package, write a short message, and get a printable gift card with a code."
+        },
+        {
+          "label": "Add a fleet page",
+          "prompt": "Add a section for fleet and business accounts with volume pricing and a form that collects company name, fleet size and contact details."
+        }
+      ],
+      "instructions": "- All business content (name, address, hours, busy curve, wash packages, extras, Unlimited plans, tunnel stages, detailing services, reviews and FAQ) lives as plain data at the top of app.js. Change content there, not in the markup.\n- Keep the triple-foam palette (pink, blue, yellow on ink black) as the only accent colours, and keep Big Shoulders Display for headings and IBM Plex Mono for small text.\n- Checkout, Unlimited sign-up and detail bookings are demos stored in the browser. Say so if the user asks about taking real payments, and suggest connecting a payment provider or backend."
+    },
+    {
+      "slug": "chiropractic-office",
+      "name": "Chiropractic Office",
+      "version": "396933c15fd3",
+      "description": "A chiropractic clinic site with a clickable spine map, a minute-by-minute first visit, clear fees and a booking request form.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/chiropractic-office.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/hands-on-care.jpg",
+        "photos/story-cycling.jpg",
+        "photos/story-hiking.jpg",
+        "photos/story-running.jpg",
+        "photos/story-yoga.jpg",
+        "photos/tea.jpg",
+        "photos/team-ada.jpg",
+        "photos/team-marco.jpg",
+        "photos/team-owen.jpg",
+        "photos/waiting-room.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my practice details",
+          "prompt": "Replace the sample practice with mine. Name, address, phone, email and hours: "
+        },
+        {
+          "label": "Link my booking software",
+          "prompt": "Send every Book a visit button to my online scheduling page instead of the request form. The link is: "
+        },
+        {
+          "label": "Add a concern to the spine map",
+          "prompt": "Add jaw pain (TMJ) to the spine map, with what we check, typical care, a visit plan and a see-a-doctor-first note like the others."
+        },
+        {
+          "label": "Add a new patient special",
+          "prompt": "Add a new patient special near the top of the page with an end date and fine print, and show it in the fees list too."
+        },
+        {
+          "label": "Switch to a calm blue palette",
+          "prompt": "Change the colors to a calm blue palette while keeping the same contrast, layout and overall feel."
+        }
+      ],
+      "instructions": "This is a one-page website for a chiropractic office.\n- All practice content is plain data at the top of app.js: PRACTICE (contact details, time zone, form endpoint), HOURS, HERO_QUOTE, CONCERNS (the spine map), VISIT_STEPS, BRING, FEES, COVERAGE, MYTHS, TEAM and STORIES. Change content there, keeping each entry's shape, rather than editing the rendered HTML.\n- The hero and \"Care with an end date\" copy and the section headings are in index.html. Headings pair upright words with one italic word in <em> (for example \"Where does it <em>hurt?</em>\"); keep that pattern for new sections.\n- Spine map ranges use the vertebra ids C1-C7, T1-T12, L1-L5, S (sacrum) and Co (tailbone).\n- Keep a \"see a doctor first\" note on every concern and the medical disclaimer in the footer. Do not claim chiropractic treats or cures conditions outside the muscles, joints and nerves (such as asthma, ear infections, allergies or immunity), and do not promise outcomes.\n- Booking requests are sent as JSON to PRACTICE.formEndpoint when it is set; otherwise they open an email to PRACTICE.email.\n- SAMPLE_CONTENT labels the placeholder practice, reviews, rating and insurance answers. Set it to false only once the user has replaced them with real details."
+    },
+    {
+      "slug": "coffee-shop",
+      "name": "Coffee Shop",
+      "version": "fa5faef7357a",
+      "description": "A four-page cafe site with live hours, a chalkboard menu with cup sizes, a drink finder and beans on the shelf.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/coffee-shop.webp",
+      "files": [
+        "about.html",
+        "app.js",
+        "content.js",
+        "icon.svg",
+        "index.html",
+        "menu.html",
+        "photos/about-hero.jpg",
+        "photos/bakery.jpg",
+        "photos/band-table.jpg",
+        "photos/beans.jpg",
+        "photos/brunch.jpg",
+        "photos/front-door.jpg",
+        "photos/hero-counter.jpg",
+        "photos/menu-hero.jpg",
+        "photos/morning.jpg",
+        "photos/room.jpg",
+        "photos/storefront.jpg",
+        "styles.css",
+        "visit.html"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my shop's details",
+          "prompt": "Replace Morrow Coffee's name, address, phone, email and opening hours with my coffee shop's details. Ask me for them first."
+        },
+        {
+          "label": "Add an events page",
+          "prompt": "Add an Events page for latte art nights, cuppings and live music, with dates, times and a way to RSVP by email, and link it in the menu bar."
+        },
+        {
+          "label": "Sell gift cards",
+          "prompt": "Add a gift card section where people pick an amount, write a short message and send a gift card to a friend by email."
+        },
+        {
+          "label": "Try a garden palette",
+          "prompt": "Give the site a new color palette inspired by a kitchen garden: deep green instead of black, with tomato red buttons. Keep the layout and fonts."
+        }
+      ],
+      "instructions": "This is a four-page website for a coffee shop: index.html (home), menu.html, about.html (our story) and visit.html.\nThe shop details (name, address, phone, email, time zone, order and map links, form endpoints, roast day), opening hours, parts of the day, menu, beans, amenities, reviews, directions and contact topics are plain data in content.js. Change content there rather than in the markup, and keep each entry's shape: a menu price is a number, or [small, regular] for a drink sold in both cup sizes.\napp.js is the page code shared by every page. Headlines and copy are in each page's HTML, and colors and fonts are CSS variables at the top of styles.css.\nEvery page repeats the same header and footer, so a change to the menu bar, logo or footer must be made on every page. A new page must copy the same <head> (error snippet first, fonts, styles.css, content.js and app.js) and be linked from the menu bar and footer on every page.\nThe open/closed status, today's hours, the highlighted part of the day and the next roast are worked out from HOURS in SHOP.timezone, so keep that set to the shop's own time zone. Every FINDER answer must name the id of an item that exists in MENU.\nThe reviews are samples. When the owner gives real ones, replace them and clear REVIEWS_NOTE. Never present made-up reviews as real.\nThere is no backend: Order ahead calls the shop unless SHOP.orderUrl is set, Set one aside opens an email, and the contact form and Tuesday letter email the shop unless their endpoints are set."
+    },
+    {
+      "slug": "convenience-store",
+      "name": "Convenience Store",
+      "version": "7caff17ea0c8",
+      "description": "A 24-hour corner store site with a live store clock, shelf-tag products, an aisle finder and order-ahead pickup.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/convenience-store.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "images/hot-case.jpg",
+        "images/neon-open.jpg",
+        "index.html",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my store details",
+          "prompt": "Change the store name, address, phone, time zone and parking note to mine: "
+        },
+        {
+          "label": "Update my shelves",
+          "prompt": "Replace the products on the shelves with what my store actually sells, keeping the aisles and shelf tags: "
+        },
+        {
+          "label": "Set my counter hours",
+          "prompt": "Update the counter services and their hours, and the hot case batch times, to match my store: "
+        },
+        {
+          "label": "Add this week's deals",
+          "prompt": "Replace the deals on the weekly receipt, with their old and new prices and the dates they run: "
+        },
+        {
+          "label": "Email pickup orders",
+          "prompt": "Send each pickup order to my email with the items, name, phone and pickup time, so the counter sees it right away."
+        }
+      ],
+      "instructions": "- The store's details, counter services and hours, hot case batches, aisles, products, aisle finder words and weekly deals are plain data at the top of app.js. Change content there, not in the HTML.\n- Times (hero clock, open or closed, hot case countdown, pickup slots) use STORE.timezone, the store's own time zone. Keep it that way.\n- Keep the look: Anton for display type, IBM Plex Mono for everything else, the red / yellow / mint stripe sign, yellow shelf-edge price tags and the torn receipt for deals.\n- Pickup orders are saved in the visitor's browser only; paying happens at the counter."
+    },
+    {
+      "slug": "daycare-center",
+      "name": "Daycare Center",
+      "version": "1ba100c47ccc",
+      "description": "A playful one-page site for a daycare or preschool, with a room finder, a live daily schedule, a tuition estimator and tour booking.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/daycare-center.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/art-easels.jpg",
+        "photos/block-tower.jpg",
+        "photos/hand-in-hand.jpg",
+        "photos/hopscotch-lawn.jpg",
+        "photos/kite-field.jpg",
+        "photos/light-board.jpg",
+        "photos/number-tower.jpg",
+        "photos/rainbow-swing.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my center's details",
+          "prompt": "Replace the name, address, phone, email, hours and license number with my center's details. I will paste them below."
+        },
+        {
+          "label": "Change rooms and ages",
+          "prompt": "Update the rooms to match my center: their names, the age ranges, ratios, group sizes and what happens in each one."
+        },
+        {
+          "label": "Set my tuition",
+          "prompt": "Change the tuition so it matches my prices: the monthly price for each room, the part-time days, short days and the sibling discount."
+        },
+        {
+          "label": "Post this week's menu",
+          "prompt": "Replace the weekly menu with this week's breakfasts, lunches and snacks, and update the calendar with our upcoming closures and events."
+        },
+        {
+          "label": "Send tours to my inbox",
+          "prompt": "Make tour and waitlist requests arrive by email without opening the visitor's email app, using a small backend that stores each request and emails me."
+        }
+      ]
+    },
+    {
+      "slug": "dental-practice",
+      "name": "Dentist Website",
+      "version": "1fd69356e657",
+      "description": "For dental offices that want patients booking online.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/dental-practice.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/dentist-face.jpg",
+        "photos/dentist.jpg",
+        "photos/office.jpg",
+        "photos/smile-1.jpg",
+        "photos/smile-2.jpg",
+        "photos/smile-3.jpg",
+        "photos/smile-4.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Make it my practice",
+          "prompt": "Change the practice name, dentist name and degree, phone, emergency line, email, address, hours and time zone to mine. Here are my details: "
+        },
+        {
+          "label": "Add my bio and photo",
+          "prompt": "Replace the sample bio, training and memberships with mine, and use my headshot. I will upload the photo. Here is my background: "
+        },
+        {
+          "label": "Set my treatments and prices",
+          "prompt": "Update the treatments, their \"from\" prices, chair time and visits, and the membership plan to match my practice: "
+        },
+        {
+          "label": "Use my smile cases",
+          "prompt": "Replace the sample smile gallery with my own cases. I will upload a before and an after photo for each and tell you the treatment, visits and time taken."
+        },
+        {
+          "label": "Save booking requests",
+          "prompt": "Make the booking form save each request instead of opening an email, and add a private page where only my front desk can read them, filtered by reason and day, without storing health details."
+        }
+      ],
+      "instructions": "This project is a website for a dental practice. Content lives as data at the top of app.js; keep it there when making changes:\n- PRACTICE holds the name, dentist, phone, emergency line, email, address, license and time zone, and fills every place they appear. Change contact details there, not in the HTML. When the practice, dentist or treatments change, also update the <title> and meta description in index.html, which are static.\n- HOURS drives the open-now line, the hours table and the days the booking form offers, in PRACTICE.timeZone.\n- INSURANCE is the list the insurance checker and the booking form read. Each booking REASON names a TEAM member, and the form sends to that person, or to PRACTICE.email when they have no email. Keep this routing when adding reasons or people.\n- The bio, training, memberships, license number, reviews, rating, review count and smile gallery are placeholders, and SAMPLE_CONTENT = true labels them as samples on the page. Never invent credentials, licenses, reviews, ratings or patient results for a real dentist; ask for real ones, or remove what they do not have. Set SAMPLE_CONTENT to false only once these are the dentist's own.\n- Smile gallery photos must be real patients of the practice, used with their consent. The sample \"before\" images are the \"after\" photo with a tint (sampleTint); never fake a before image for real cases.\n- The booking form must not collect health details (symptoms, history, medications), which fall under privacy rules like HIPAA. Keep the note asking visitors to leave them out. If asked to save requests or add health questions, store only contact and scheduling details and tell the user they need a compliant intake system for the rest.\n- The photos in photos/ are stock images. Suggest replacing them with the dentist's headshot and the office.\n- Keep the emergency number visible, and the call, emergency and book buttons easy to reach on a phone, including the bar fixed to the bottom of small screens."
+    },
+    {
+      "slug": "dog-walking",
+      "name": "Dog Walking & Pet Sitting",
+      "version": "3e39756ee549",
+      "description": "A loud, street-poster site for a dog walker or pet sitter, with a price timetable, area checker and booking.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/dog-walking.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "images/CREDITS.txt",
+        "images/hero.jpg",
+        "images/park.jpg",
+        "images/pup-1.jpg",
+        "images/pup-2.jpg",
+        "images/pup-3.jpg",
+        "images/pup-4.jpg",
+        "images/pup-5.jpg",
+        "images/sofa.jpg",
+        "images/walker-dev.jpg",
+        "images/walker-juno.jpg",
+        "images/walker-rosa.jpg",
+        "images/walker-sam.jpg",
+        "index.html",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my business name",
+          "prompt": "Rename the business everywhere on the page to my business name, and update the phone number, email and neighbourhoods we cover. I will tell you the details."
+        },
+        {
+          "label": "Change my prices",
+          "prompt": "Update the services timetable with my own services, durations and prices, and keep the 10-visit pack discount working with the new numbers."
+        },
+        {
+          "label": "Add my walkers",
+          "prompt": "Replace the walkers in \"The Pack\" section with my own team. I will give you their names, how long they have walked dogs and a line about each."
+        },
+        {
+          "label": "Email me bookings",
+          "prompt": "When someone sends a booking request, email the details to me as well as showing them their ticket, so I never miss a request."
+        },
+        {
+          "label": "Try a new colour",
+          "prompt": "Swap the hi-vis orange accent for a different bold colour that suits my brand, and make sure text on it stays easy to read."
+        }
+      ],
+      "instructions": "This is a dog walking and pet sitting site. All business content (name, contact details, hours, services and prices, service areas, walkers, walk reports, reviews, FAQ, booking slots) lives as plain data at the top of app.js; change content there rather than hard-coding it into index.html. Keep the hi-vis orange single-accent palette, the condensed display type and the dotted GPS-route motif unless the user asks for a different look. Booking requests are saved in the visitor's browser (localStorage) until a backend is added."
+    },
+    {
+      "slug": "dry-cleaner",
+      "name": "Dry Cleaner",
+      "version": "40d0e5496f01",
+      "description": "A neighborhood dry cleaner and tailor site with a live price receipt, pickup booking and ticket tracking.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/dry-cleaner.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "images/floor.jpg",
+        "images/presser.jpg",
+        "images/pressroom.jpg",
+        "index.html",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my shop details",
+          "prompt": "Replace the shop name, address, phone number, opening hours and same-day cut-off with my own details: "
+        },
+        {
+          "label": "Update my price list",
+          "prompt": "Update the price list with my own garments, categories and prices. Here is my current list: "
+        },
+        {
+          "label": "Change delivery areas",
+          "prompt": "Change the ZIP codes covered by free pickup and delivery, the free-delivery minimum and the pickup time windows to: "
+        },
+        {
+          "label": "Add a loyalty card",
+          "prompt": "Add a stamp-card loyalty section in the same claim-ticket style: every tenth order is free, and customers can see their stamps after booking a pickup."
+        }
+      ],
+      "instructions": "- Keep the shop content (name, hours, cut-off times, services, prices, ZIP codes, stain tips, FAQ) as the plain data at the top of app.js; change content there, not in the markup.\n- Keep the claim-ticket style: perforated pink tickets, IBM Plex Mono for ticket and receipt text, Big Shoulders Display for big headings, and the red rubber stamp.\n- The open/closed status, the same-day \"ready by\" time, the receipt total and the pickup dates are all computed from the data in app.js; keep them working when the data changes."
+    },
+    {
+      "slug": "electrical-contractor",
+      "name": "Electrical Contractor",
+      "version": "7bffda62141f",
+      "description": "A one-page site for an electrician, with a panel load planner, a service directory, a 24/7 emergency line and booking.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/electrical-contractor.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/breakers.jpg",
+        "photos/ev-charging.jpg",
+        "photos/hero-electrician.jpg",
+        "photos/house-dusk.jpg",
+        "photos/kitchen-lighting.jpg",
+        "photos/led-retrofit.jpg",
+        "photos/panel-work.jpg",
+        "photos/rcd-switch.jpg",
+        "photos/rewire.jpg",
+        "photos/solar-roof.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my business details",
+          "prompt": "Change the business name, phone, email, license number, hours and service area to mine. Ask me for anything you need."
+        },
+        {
+          "label": "Save bookings to a list",
+          "prompt": "Save booking requests in browser storage on this device and add a private page where I can see them and mark each one as scheduled."
+        },
+        {
+          "label": "Add a project gallery",
+          "prompt": "Add a recent projects gallery with before and after photos, each captioned with the job, the town and how long it took."
+        },
+        {
+          "label": "Add financing options",
+          "prompt": "Add a financing section for bigger jobs like panel upgrades and rewires, with example monthly payments and how to apply."
+        },
+        {
+          "label": "Add a rebate checker",
+          "prompt": "Add a section listing local rebates and tax credits for EV chargers, heat pumps and panel upgrades, and link it from the panel planner."
+        }
+      ],
+      "instructions": "This is a one-page site for an electrical contractor.\nContent lives as plain data at the top of app.js: BUSINESS (name, phone, email, license, hours…), FORM, SERVICES, PLANNER, PLATE, STEPS, REVIEWS, FAQ and AREA. Change content there; index.html holds the layout and the hero copy.\nKeep the look: a full-bleed photo hero with a dark wash and white cards overlapping its bottom edge, white and light-gray sections with deep navy, one red-orange accent (amber only for things that are switched on), square-cornered buttons, Archivo for text and IBM Plex Mono for small technical labels.\nThe panel planner is a rough guide. Keep its disclaimer, keep demand compared against 80% of the main service, and keep amps and prices plausible when adding or editing loads.\nKeep the 24/7 emergency number in the header and the emergency notice under the hero prominent.\nThe booking form works without a backend: it posts to FORM.endpoint when set and otherwise opens an email to BUSINESS.email. Keep that fallback unless the user asks for another way to receive requests.\nPhotos live in photos/. When the user attaches their own photos, use them in place of the stock ones."
+    },
+    {
+      "slug": "florist",
+      "name": "Florist",
+      "version": "d4225cea8a4d",
+      "description": "A moody flower shop site with a same-day delivery countdown, weekly bunches, a seasonal almanac and an order slip.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/florist.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "images/b-choice.jpg",
+        "images/b-ghost.jpg",
+        "images/b-hedge.jpg",
+        "images/b-lantern.jpg",
+        "images/b-marigold.jpg",
+        "images/b-moth.jpg",
+        "images/hero.jpg",
+        "images/season.jpg",
+        "images/weddings.jpg",
+        "index.html",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Change the bunches",
+          "prompt": "Replace this week's bunches with my own: update the names, descriptions, stems and the three size prices in the BUNCHES list in app.js."
+        },
+        {
+          "label": "Set my delivery zones",
+          "prompt": "Update the delivery zones in app.js to my area: these ZIP codes and fees, and my same-day cutoff time."
+        },
+        {
+          "label": "Use my shop details",
+          "prompt": "Change the shop name, address, phone, email and opening hours throughout the site to my own details."
+        },
+        {
+          "label": "Add a gift add-ons step",
+          "prompt": "Let customers add extras to an order on the order slip, like a vase, chocolates or a candle, each with a price that adds to the total."
+        },
+        {
+          "label": "Send orders by email",
+          "prompt": "When someone places an order or sends a wedding enquiry, email the details to me instead of only saving them in the browser."
+        }
+      ],
+      "instructions": "All shop content (details, hours, delivery zones and fees, bunches and prices, seasonal stems, standing-order discounts, workshops and care tips) lives as plain data at the top of app.js. Change content there rather than hard-coding it in index.html. Keep the visual language: Fraunces for display type with marigold italics for emphasis, DM Mono for small uppercase labels, the ink/bone/marigold palette, and the edge-to-edge wordmark. Orders, enquiries and workshop bookings are saved to localStorage until a backend is added."
+    },
+    {
+      "slug": "food-truck",
+      "name": "Food Truck",
+      "version": "cfadc445d274",
+      "description": "A loud one-page site for a taco truck: where it is parked right now, the week's route, an order-ahead menu board and catering quotes.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/food-truck.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/burrito.jpg",
+        "photos/chips-salsa.jpg",
+        "photos/churros.jpg",
+        "photos/fried-tacos.jpg",
+        "photos/tacos-box.jpg",
+        "photos/tacos-limes.jpg",
+        "photos/tacos-plate.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Change the cuisine",
+          "prompt": "Turn this into a site for my food truck. We serve [cuisine]. Rewrite the menu in app.js with our real dishes, prices and dietary tags, and update the copy to match."
+        },
+        {
+          "label": "Set our weekly route",
+          "prompt": "Update the SCHEDULE in app.js with our real weekly stops: [day, place, address, hours for each]. Keep a day off if we have one."
+        },
+        {
+          "label": "Send orders to my email",
+          "prompt": "When someone sends an order ahead, email it to me with the items, pickup stop, pickup time, name and phone, instead of only showing the confirmation."
+        },
+        {
+          "label": "Add a loyalty punch card",
+          "prompt": "Add a digital punch card: every order sent from the ticket earns a stamp, and the tenth taco is free. Show the card next to the ticket and keep it on the visitor's device."
+        }
+      ],
+      "instructions": "Business details, the weekly SCHEDULE, the MENU and the CATERING settings live as plain data at the top of app.js. Change content there rather than in the markup, and keep the \"where are we now\" board, the route and the order ticket reading from that data. Keep the look: Anton for display type, DM Mono for everything else, marigold, chile red, ink and masa colors, and very large headlines next to very small mono text."
+    },
+    {
+      "slug": "designer-portfolio",
+      "name": "Graphic Designer Portfolio",
+      "version": "bb0acc8250e4",
+      "description": "Graphic designers can show their best work here.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/designer-portfolio.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Make it my portfolio",
+          "prompt": "Rewrite the portfolio with my name, contact details, bio and work history. Here is who I am and what I do: "
+        },
+        {
+          "label": "Use my project images",
+          "prompt": "Replace the drawn project covers with my own images. I will upload one image for each project."
+        },
+        {
+          "label": "Add case study pages",
+          "prompt": "Give each project its own case study page with a large image, the brief, the process and the result, opened from its card."
+        },
+        {
+          "label": "Add a contact form",
+          "prompt": "Add a contact form to the Say hello section that saves each message, and a private page where only I can read them."
+        },
+        {
+          "label": "Change the colors",
+          "prompt": "Change the red and orange palette to deep blue and lemon yellow across the whole page, including the hero and the work section."
+        }
+      ]
+    },
+    {
+      "slug": "hair-salon",
+      "name": "Hair Salon",
+      "version": "12900bba5b24",
+      "description": "A soft, editorial one-page site for a hair studio: a menu priced by stylist level, the team, a lookbook and booking requests.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/hair-salon.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/hero-cutout.webp",
+        "photos/hero.jpg",
+        "photos/look-blue.jpg",
+        "photos/look-braids.jpg",
+        "photos/look-bridal.jpg",
+        "photos/look-copper.jpg",
+        "photos/look-curls.jpg",
+        "photos/look-fade.jpg",
+        "photos/look-honey.jpg",
+        "photos/look-layers.jpg",
+        "photos/studio.jpg",
+        "photos/stylist-ana.jpg",
+        "photos/stylist-jordan.jpg",
+        "photos/stylist-mae.jpg",
+        "photos/stylist-theo.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my salon details",
+          "prompt": "Replace the sample salon with mine. Name: [salon name]. Address: [street, city]. Phone: [phone]. Email: [email]. Instagram: [handle]. Opening hours: [days and times]. Keep the layout and colors."
+        },
+        {
+          "label": "Update the price menu",
+          "prompt": "Update the service menu with my real services. For each one I will give the name, a one-line description, the time it takes and the price at each stylist level: [list]. Remove any services I do not list."
+        },
+        {
+          "label": "Introduce my team",
+          "prompt": "Replace the sample stylists with my team. For each person: name, level (stylist, senior or director), role, specialties, the days they work and a two-sentence bio: [team]. I will upload their photos next."
+        },
+        {
+          "label": "Send requests to my inbox",
+          "prompt": "Booking requests currently open the guest's email app. Send them to my form endpoint instead so they arrive without the guest sending an email: [endpoint URL]."
+        },
+        {
+          "label": "Match my brand colors",
+          "prompt": "Restyle the site in my brand colors: [colors]. Keep the warm, editorial feel, the serif headings and good contrast for reading."
+        }
+      ],
+      "instructions": "This is a one-page hair salon site. Its content is plain data at the top of app.js: SALON (business details and an optional bookingEndpoint), STATS, POPULAR, OFFER, HOURS, BOOKING, LEVELS, CATEGORIES, SERVICES (each price is a list with one entry per level, in LEVELS order, or null for consult-only), SPECIALTIES, STYLISTS, FIRST_VISIT, COLOR_PREP, LOOKS, REVIEWS, VISIT_NOTES and POLICY. Edit that data rather than hard-coding content in index.html, and keep ids consistent: POPULAR, services, stylists, looks and reviews refer to each other by id. The menu, the quick-add chips, the booking form and the estimate all read from SERVICES and LEVELS, so a price change belongs there only. The giant name in the hero and footer is SALON.name, sized to fit by fitWordmarks(). The hero photo is two stacked layers, photos/hero.jpg and photos/hero-cutout.webp (the same photo with its background removed), so the name sits behind the person. If the user replaces the hero photo, also remove the hero-cut image from index.html unless they supply a matching cut-out, or the old person will cover the new photo. The booking form sends a request, never a confirmed appointment: keep that wording honest, and keep it working without a backend (it opens an email when bookingEndpoint is empty). Photos live in photos/; when the user uploads their own, replace the matching file or update its path in the data. The business, team and reviews are samples to replace with the user's own."
+    },
+    {
+      "slug": "home-remodeling",
+      "name": "Home Remodeling Website",
+      "version": "be18281f2175",
+      "description": "Home remodelers use this to show past projects and price new ones.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/home-remodeling.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/addition-framing.jpg",
+        "photos/basement-brick.jpg",
+        "photos/bath-green-tile.jpg",
+        "photos/bath-primary.jpg",
+        "photos/farmhouse-sink.jpg",
+        "photos/floor-plan.jpg",
+        "photos/hero-kitchen.jpg",
+        "photos/kitchen-after.jpg",
+        "photos/kitchen-before.jpg",
+        "photos/kitchen-island.jpg",
+        "photos/level-tile.jpg",
+        "photos/living-herringbone.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Make it my business",
+          "prompt": "Change the business name, phone, email, address, showroom hours, license, warranty and the towns and ZIP codes we cover to mine. Here are my details: "
+        },
+        {
+          "label": "Set my prices",
+          "prompt": "Update the room sizes, cost ranges and build weeks in the planner, the finish levels and the structural extras to match what my projects really cost: "
+        },
+        {
+          "label": "Use my project photos",
+          "prompt": "Replace the stock photos and sample projects with my own. I will upload the photos and tell you the room, town, weeks on site and budget for each."
+        },
+        {
+          "label": "Add before and afters",
+          "prompt": "Give every project a before photo and a before and after toggle like the featured kitchen. I will upload the before photos."
+        },
+        {
+          "label": "Save visit requests",
+          "prompt": "Make the design visit form save each request, with the planner details, instead of opening an email, and add a private page where only I can see them."
+        }
+      ],
+      "instructions": "This project is a website for a home remodeling (design-build) company. Content lives as data at the top of app.js; keep it there when making changes:\n- BUSINESS holds the name, phone, email, address, hours, license, warranty years and the hero figures, and fills every place they appear. Change contact details there, not in the HTML. When the business, towns or prices change, also update the <title> and meta description in index.html, which are static.\n- ROOMS, FINISHES, EXTRAS and SCHEDULE drive the room list and the project planner. The planner shows a price range and a timeline, never a quote; keep the wording that the fixed price comes after the design visit.\n- BEFORE_AFTER is the featured project. Its two photos must be the same room before and after the work; never pair photos of different rooms.\n- ENQUIRY is where visit requests go: endpoint (a JSON POST) if set, otherwise an email to ENQUIRY.email or BUSINESS.email. Ask the user for their own destination; never leave example.com in a published site.\n- The reviews, rating, review count, years, rooms finished, projects, budgets and license number are placeholders, and SAMPLE_CONTENT = true labels them on the page. Never invent reviews, ratings, licenses, awards, warranties or project details for the user's real business; ask for real ones, or remove what they do not have. Set SAMPLE_CONTENT to false only once those are the user's own.\n- The photos in photos/ are stock images. Suggest replacing them with the business's own project photos.\n- Keep the call and book buttons easy to reach on a phone, including the bar fixed to the bottom of small screens."
+    },
+    {
+      "slug": "house-cleaning",
+      "name": "House Cleaning Website",
+      "version": "7fc9893ee4b4",
+      "description": "Instant quotes and bookings for a home cleaning business.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/house-cleaning.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/bathroom.jpg",
+        "photos/bedroom.jpg",
+        "photos/counter-wipe.jpg",
+        "photos/empty-kitchen.jpg",
+        "photos/floor-mop.jpg",
+        "photos/kitchen-sink.jpg",
+        "photos/living-room.jpg",
+        "photos/spray-bottle.jpg",
+        "photos/supply-caddy.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Make it my business",
+          "prompt": "Change the business name, phone, email, address, office hours, cleaning days, timezone and the towns and ZIP codes we cover to mine. Here are my details: "
+        },
+        {
+          "label": "Set my prices",
+          "prompt": "Update the base price, price per bedroom and per bathroom for each type of clean, the recurring discounts, the extras and the minimum visit to my prices: "
+        },
+        {
+          "label": "Edit my checklist",
+          "prompt": "Change the room by room checklist to match what my team does in a standard, deep and move-out clean: "
+        },
+        {
+          "label": "Use my photos",
+          "prompt": "Replace the stock photos with my own. I will upload photos of homes we have cleaned and of my team."
+        },
+        {
+          "label": "Save requests",
+          "prompt": "Make the booking form save each request instead of opening an email, and add a private page where only I can see them, sorted by preferred day."
+        }
+      ],
+      "instructions": "This project is a website for a local house cleaning business. Content lives as data at the top of app.js; keep it there when making changes:\n- BUSINESS is the company identity: name, phone, email, address, region, insurance line, rating, homes count and timezone. It fills every place they appear. Change contact details there, not in the HTML. When the business, towns or prices change, also update the <title> and meta description in index.html, which are static.\n- CLEANS, FREQUENCIES, ADDONS and PRICING are the price list. The price builder, the service cards, the booking summary and the checklist columns all read them, so a price changes in one place. Keep the FAQ answers consistent with them (the first recurring visit, skipping, payment).\n- ROOMS is the room by room checklist; the letters s, d and m on each task say which cleans include it. TOWNS is the service area with any travel fee. HOURS and AVAILABILITY drive the office hours and the first free cleaning day, in BUSINESS.timezone.\n- The preferred day is a request the office confirms, not a live booking; never describe it as a guaranteed appointment unless a real booking backend is added.\n- ENQUIRY is where requests go: endpoint (a JSON POST) if set, otherwise an email to ENQUIRY.email or BUSINESS.email. Ask the user for their own destination; never leave example.com in a published site.\n- The reviews, rating, review count, homes count and photos are placeholders, and SAMPLE_CONTENT = true labels them on the page. Never invent reviews, ratings, guarantees, insurance or background checks for the user's real business; ask, or remove what they do not offer. Set SAMPLE_CONTENT to false only once those are the user's own.\n- Keep the price builder easy to use on a phone, and the call, text and price buttons in the bar fixed to the bottom of small screens."
+    },
+    {
+      "slug": "house-painting",
+      "name": "House Painting Company",
+      "version": "7be17e2e8b05",
+      "description": "A painting contractor site with a price estimator, a color visualizer, recent work and walkthrough booking.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/house-painting.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/bedroom.jpg",
+        "photos/blue-door.jpg",
+        "photos/craftsman.jpg",
+        "photos/dining-room.jpg",
+        "photos/kitchen-island.jpg",
+        "photos/living-room.jpg",
+        "photos/paint-cans.jpg",
+        "photos/painter-stripes.jpg",
+        "photos/paneled-nook.jpg",
+        "photos/prep-room.jpg",
+        "photos/ranch.jpg",
+        "photos/roller-wall.jpg",
+        "photos/shaker-cabinets.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my business details",
+          "prompt": "Change the business name, phone number, license number and service area towns to mine: "
+        },
+        {
+          "label": "Set my prices",
+          "prompt": "Update the estimator rates to match my pricing: interior walls per square foot, exterior per square foot of home, and cabinets per door or drawer."
+        },
+        {
+          "label": "Use my paint brand colors",
+          "prompt": "Replace the color studio palette with real colors from my favorite paint brand, with their names and codes, and update the schemes to match."
+        },
+        {
+          "label": "Add a before and after slider",
+          "prompt": "Add a before and after slider to the recent work section so visitors can drag between the old and the new paint on a project."
+        }
+      ],
+      "instructions": "- Business details, the paint palette, the color studio scenes and schemes, and the estimator rates are plain data at the top of app.js. Change them there instead of hard-coding values elsewhere.\n- The page text, services, projects, process, reviews and FAQ are written in index.html. Keep the \"from\" prices on the service cards in line with the rates in app.js.\n- The color studio recolors inline SVG scenes through CSS variables named --c-<surface>, set on each scene's <svg>. A new paintable part is a group with data-surface=\"<surface>\" whose shapes use the matching fill class, plus an entry in that scene's surfaces list.\n- Keep the estimator honest: it shows a price range with its line items and says the final price comes after a free walkthrough.\n- The photos in photos/ are CC0 stock. Replace them with the business's own job photos when the user provides them."
+    },
+    {
+      "slug": "hvac-service",
+      "name": "HVAC Website",
+      "version": "bc994f18afd8",
+      "description": "Customers can request heating and cooling repairs from this HVAC site.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/hvac-service.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/condenser-check.jpg",
+        "photos/hero-house.jpg",
+        "photos/job-control-board.jpg",
+        "photos/job-ductwork.jpg",
+        "photos/job-heat-pump.jpg",
+        "photos/job-thermostat.jpg",
+        "photos/technicians.jpg",
+        "photos/winter-house.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Make it my business",
+          "prompt": "Change the business name, phone, email, address, license, badges, timezone and opening hours to mine. Here are my details: "
+        },
+        {
+          "label": "Set my prices and terms",
+          "prompt": "Update the diagnostic fee, tune-up price, after-hours fee, trip fees, warranty and maintenance plan to my terms: "
+        },
+        {
+          "label": "Set my service area",
+          "prompt": "Replace the towns and ZIP codes with the ones I cover, and tell me which are in the standard and extended zones: "
+        },
+        {
+          "label": "Use my job photos",
+          "prompt": "Replace the stock photos and sample jobs with my own. I will upload the photos and tell you the problem, the fix, the town and the month for each job."
+        },
+        {
+          "label": "Save requests",
+          "prompt": "Make the booking form save each request instead of opening an email, and add a private page where only I can see them, sorted by visit window."
+        }
+      ],
+      "instructions": "This project is a website for a local HVAC (heating and cooling) business. Content lives as data at the top of app.js; keep it there when making changes:\n- BUSINESS is the company identity: name, phone, email, address, region, license, the round badges under the hero, brands, rating and timezone. It fills every place they appear. Change contact details there, not in the HTML. When the business, towns or prices change, also update the <title> and meta description in index.html, which are static.\n- OFFER, PLAN and SERVICES are the prices and terms. The request form, service rows and FAQ quote them, so keep the FAQ answers consistent with them when fees change. Only show badges (NATE, EPA, BBB and so on) the business really holds.\n- TOWNS and ZONES are the service area. The ZIP checks, map, trip fees and same-day rule read them.\n- HOURS and AVAILABILITY drive the open/closed status, the emergency line and the visit windows, in BUSINESS.timezone. The windows are requests the office confirms, not live bookings; never describe them as guaranteed appointments unless a real booking backend is added.\n- ENQUIRY is where requests go: endpoint (a JSON POST) if set, otherwise an email to ENQUIRY.email or BUSINESS.email. Ask the user for their own destination; never leave example.com in a published site.\n- The reviews, rating, review count, jobs, license number and photos are placeholders, and SAMPLE_CONTENT = true labels them on the page. Never invent reviews, ratings, licenses, certifications, warranties or job details for the user's real business; ask for real ones, or remove what they do not have. Set SAMPLE_CONTENT to false only once those are the user's own.\n- Keep the gas smell answer telling people to leave and call the gas company or 911. Keep the call button easy to reach on a phone, including the bar fixed to the bottom of small screens."
+    },
+    {
+      "slug": "insurance-agency",
+      "name": "Insurance Agency",
+      "version": "3e3100b847cd",
+      "description": "An independent insurance agency site with a coverage checkup, claim guides and a quote request form.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/insurance-agency.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/agent-andre.jpg",
+        "photos/agent-daniel.jpg",
+        "photos/agent-elena.jpg",
+        "photos/agent-margaret.jpg",
+        "photos/hero.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my agency details",
+          "prompt": "Replace Harlow & Finch with my agency. Ask me for our name, phone and claims numbers, address, hours, licensed states, license number and the carriers we represent, then update the whole site."
+        },
+        {
+          "label": "Save quote requests",
+          "prompt": "Save every quote request so I can follow up: add a small backend that stores each request, and a private page where I can review them and mark them as contacted."
+        },
+        {
+          "label": "Add a life insurance page",
+          "prompt": "Add a term life insurance page with a simple needs calculator (income, debts, years until the kids are grown) and link to it from the Term life coverage card."
+        },
+        {
+          "label": "Add a Spanish version",
+          "prompt": "Add a Spanish version of the site with a language switch in the header. Keep the layout, the coverage checkup and the quote form working in both languages."
+        },
+        {
+          "label": "Match my brand",
+          "prompt": "Restyle the site in my brand. Ask me for my logo and colors, then update the color palette, the logo mark in the header and footer, and the app icon to match."
+        }
+      ],
+      "instructions": "- The page renders from the data at the top of app.js (AGENCY, CARRIERS, COVERAGES, STARTER, CHECKUP, RULES, CLAIM_GUIDES, AGENTS, REVIEWS, FAQ). Change content there rather than hard-coding it into index.html, and keep the static fallback text in index.html in step with AGENCY.\n- Every STARTER id and every RULES `cover` must be a COVERAGES id (or `cover: null` with its own name and icon).\n- The agency, carriers, agents, reviews, phone numbers (555-01xx), license number and stats are placeholders. Replace them with the user's own; never invent real carrier names, ratings, license numbers, prices or savings the user did not give.\n- Keep insurance copy plain and careful: no promises of coverage, prices or claim outcomes. Keep the footer disclaimer and the note under the checkup results.\n- Quote requests open the visitor's email app unless AGENCY.quoteEndpoint is set, in which case they are POSTed there as JSON. Keep the per-step validation.\n- Icons are Lucide names (kebab-case) loaded from jsDelivr. After inserting markup with new icons, call refreshIcons().\n- Colors and fonts are CSS custom properties in :root of styles.css; restyle through them."
+    },
+    {
+      "slug": "laundromat",
+      "name": "Laundromat",
+      "version": "e98fe15a1a35",
+      "description": "A bold laundromat site with a live machine board, a price calculator, wash & fold pickup booking and opening hours.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/laundromat.webp",
+      "files": [
+        "icon.svg",
+        "img/aisle.jpg",
+        "img/credits.txt",
+        "img/jump.jpg",
+        "img/seat.jpg",
+        "img/waiting.jpg",
+        "index.html",
+        "script.js",
+        "style.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my laundromat details",
+          "prompt": "Replace the name, address, phone number, opening hours and prices with my laundromat's real details. Ask me for anything you need."
+        },
+        {
+          "label": "Change machine count",
+          "prompt": "Change the machine board to match my laundromat: ask me how many washers and dryers I have, their sizes and how long each cycle takes."
+        },
+        {
+          "label": "Add a loyalty card",
+          "prompt": "Add a loyalty card section where every tenth wash is free, with a stamp card visitors can see and a short explanation of how it works."
+        },
+        {
+          "label": "Add commercial accounts",
+          "prompt": "Add a section for commercial laundry accounts (gyms, salons, restaurants, Airbnb hosts) with weekly pickup pricing and a quote request form."
+        },
+        {
+          "label": "Try a new color scheme",
+          "prompt": "Swap the cobalt blue and lemon yellow for a different bold two-color scheme that suits a laundromat, and update the whole site to match."
+        }
+      ]
+    },
+    {
+      "slug": "law-firm",
+      "name": "Law Firm Website",
+      "version": "c16bc4c0cc9f",
+      "description": "Law firms and solo lawyers get consultation requests through this site.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/law-firm.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/attorney-1.jpg",
+        "photos/attorney-2.jpg",
+        "photos/attorney-3.jpg",
+        "photos/building.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Make it my firm",
+          "prompt": "Change the firm name, phone, email, hours, address, the state we are licensed in, the counties and courts we cover, and our practice areas to mine. Here are my details: "
+        },
+        {
+          "label": "Add my attorneys",
+          "prompt": "Replace the sample attorneys with ours. I will upload a portrait of each and give you their name, title, bar admissions, education and memberships."
+        },
+        {
+          "label": "Use my booking page",
+          "prompt": "Send every \"Book a consultation\" button to my booking page instead of the form. The link is: "
+        },
+        {
+          "label": "Save requests",
+          "prompt": "Make the consultation form save each request instead of opening an email, and add a private page where only I can read them, filtered by practice area."
+        },
+        {
+          "label": "Add a page per area",
+          "prompt": "Give each practice area its own page with a longer explanation, the fee, the usual timeline and its own questions, linked from the practice area cards."
+        }
+      ],
+      "instructions": "This project is a website for a law firm. Content lives as data at the top of app.js; keep it there when making changes:\n- FIRM holds the name, contact details, booking link (consultUrl), the attorney advertising label and the disclaimers, and fills every place they appear. JURISDICTION holds the state, counties and courts. Change them there, not in the HTML. When the firm, its location or its practice areas change, also update the <title>, meta description, hero headline and hero text in index.html, which are static.\n- Each PRACTICE area names the ATTORNEYS id of the lawyer who handles it. The \"What is going on?\" picker (SITUATIONS) and the consultation form both route by it. Keep this routing when adding areas or lawyers.\n- The firm, attorneys, bar admissions, schools, memberships, certifications, fees and reviews are samples, and SAMPLE_CONTENT = true labels them on the page. Never invent credentials, bar numbers, certifications, case results, reviews or fees for the user's real firm; ask for real ones, or remove what they do not have. Set SAMPLE_CONTENT to false only once they are the user's own.\n- Keep the disclaimer that contacting the firm does not create an attorney-client relationship, the results disclaimer near reviews, and the form's warning not to send confidential details. Lawyer advertising rules vary by state; when the user adds testimonials, case results or words like \"specialist\" or \"expert\", remind them to check their state bar's rules.\n- The photos in photos/ are stock images. Suggest replacing them with real portraits and office photos.\n- Keep the call and consultation buttons easy to reach on a phone, including the bar fixed to the bottom of small screens."
+    },
+    {
+      "slug": "lawn-service",
+      "name": "Lawn Care Website",
+      "version": "5c289c7c632c",
+      "description": "Website for lawn care and landscaping crews.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/lawn-service.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/bed-edging.jpg",
+        "photos/crew-mowing.jpg",
+        "photos/front-yard.jpg",
+        "photos/garden-beds.jpg",
+        "photos/hedge-trim.jpg",
+        "photos/mower.jpg",
+        "photos/mulch.jpg",
+        "photos/striped-lawn.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Make it my business",
+          "prompt": "Change the business name, phone, email, hours, address, license and the towns, ZIP codes and crew days we cover to mine. Here are my details: "
+        },
+        {
+          "label": "Use my job photos",
+          "prompt": "Replace the stock photos with my own job photos. I will upload them, and tell you the job, town and month for each."
+        },
+        {
+          "label": "Set my prices",
+          "prompt": "Update the lawn sizes, mowing prices for each plan and the \"from\" price of each service to my prices: "
+        },
+        {
+          "label": "Save enquiries",
+          "prompt": "Make the enquiry form save each message instead of opening an email, and add a private page where only I can read them, filtered by service."
+        },
+        {
+          "label": "Add before and after",
+          "prompt": "Add a before and after slider to the recent jobs section. I will upload a before and an after photo for each job."
+        }
+      ],
+      "instructions": "This project is a website for a local lawn care business. Content lives as data at the top of app.js; keep it there when making changes:\n- BUSINESS holds the name, phone, email, hours, address and license, and fills every place they appear. Change contact details there, not in the HTML. When the business, towns or prices change, also update the <title> and meta description in index.html, which are static.\n- TOWNS is the service area. The ZIP checks, the map, the town list and the crew days all read it. PLANS and SIZES are the price list the price checker uses.\n- Each service names a TEAM member, and the enquiry form sends to that person, or to BUSINESS.email when they have no email. Keep this routing when adding services or people.\n- The reviews, the 4.9 rating, the review count, the job photos and the license number are placeholders, and SAMPLE_CONTENT = true labels them as samples on the page. Never invent reviews, ratings, licenses or job details for the user's real business; ask for real ones, or remove what they do not have. Set SAMPLE_CONTENT to false only once the reviews, rating and job photos are the user's own.\n- The photos in photos/ are stock images. Suggest replacing them with real job photos.\n- Keep the call, text and price buttons easy to reach on a phone, including the bar fixed to the bottom of small screens."
+    },
+    {
+      "slug": "liquor-store",
+      "name": "Liquor Store",
+      "version": "f8ac77123124",
+      "description": "A late-night liquor and wine shop with a 21+ gate, a live open sign, order-ahead pickup and delivery, a mixed-case builder and tastings.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/liquor-store.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/hero-shelves.jpg",
+        "photos/old-fashioned.jpg",
+        "photos/picks-cellar.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my shop's details",
+          "prompt": "Change the shop name, address, phone number, opening hours and delivery ZIP codes to mine. I will paste them in my next message."
+        },
+        {
+          "label": "Replace the Board",
+          "prompt": "Replace the bottles on the Board with my own list. Keep the shelves, prices and staff notes in the same format at the top of app.js."
+        },
+        {
+          "label": "Email me new orders",
+          "prompt": "When someone reserves an order for pickup or delivery, send the order details to my email address so the counter can pull the bottles."
+        },
+        {
+          "label": "Add a wine club",
+          "prompt": "Add a monthly wine club section with two or three tiers, what comes in each box, the price, and a sign-up form."
+        },
+        {
+          "label": "Add gift cards",
+          "prompt": "Add a gift card section where people choose an amount, write a short message and reserve the card for pickup at the counter."
+        }
+      ],
+      "instructions": "This is a site for a shop that sells alcohol. Keep the 21+ age gate on the page and keep the \"bring a photo ID\" notes on pickup and delivery, even when the design changes. All store details, hours, products, staff picks, tastings, party math and mixed-case options are plain data at the top of app.js: change content there, not in the HTML. Every product id used by STAFF_PICKS and PARTY must exist in PRODUCTS."
+    },
+    {
+      "slug": "nail-salon",
+      "name": "Nail Salon",
+      "version": "5c5a64592c9d",
+      "description": "A nail studio site with service tiles that add up the visit, a shade preview, a take-home shop and booking requests.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/nail-salon.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/cuticle-oil.jpg",
+        "photos/glass-file.jpg",
+        "photos/hand-cream.jpg",
+        "photos/hero-manicure.jpg",
+        "photos/polish.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my salon details",
+          "prompt": "Replace the salon name, address, phone, hours, services, prices and artists with mine: "
+        },
+        {
+          "label": "Use my own photos",
+          "prompt": "Replace the hero photo and the shop product photos with the images I attach, keeping the same crops and layout."
+        },
+        {
+          "label": "Add a gallery of our work",
+          "prompt": "Add a gallery of photos of our nail work, with filters by style and a lightbox, using the images I attach."
+        },
+        {
+          "label": "Add a gift card section",
+          "prompt": "Add a gift card section where visitors pick an amount and a design, write a message and send the request to the salon."
+        },
+        {
+          "label": "Add a membership plan",
+          "prompt": "Add a monthly membership section with three plans, what each one includes, and a button that starts a booking for that plan."
+        }
+      ],
+      "instructions": "This is a one-page nail salon site: index.html holds the structure and copy, styles.css the look (color and type tokens in :root), and app.js the data and behavior. Photos live in photos/.\nSalon details, opening hours, the monthly offer, services and prices, shades, featured sets, artists, shop products and reviews are plain data at the top of app.js (SALON, SALON.offer, SERVICES, SHADE_FAMILIES, LOOKS, ARTISTS, PRODUCTS, REVIEWS). Change them there: the announcement bar, category tiles, menu, ticket, featured sets, shade bar, promo band, shop, artist cards, booking form, hours table and open-now status are all drawn from that data.\nPhone, email, address, Instagram handle and walk-in time in index.html are filled in from SALON through data-salon attributes. Keep those attributes when editing the markup.\nNails and polish bottles are drawn in code (nailSvg, setSvg, bottleSvg) from a shade, shape, finish and detail, so the shade bar and featured sets follow the data. The hero and shop use photos; when the user attaches their own, swap the file paths rather than the layout.\nBooking sends a request, not a confirmed appointment: it POSTs JSON to SALON.bookingEndpoint when set, and otherwise opens the visitor's email app addressed to SALON.email. Shop products ride along on the request and are paid for at the visit; there is no online payment. Taken time slots are simulated in slotsFor(). Never tell visitors a booking is confirmed instantly or that they have paid; to take real bookings, connect a form endpoint or the salon's booking provider."
+    },
+    {
+      "slug": "personal-training",
+      "name": "Personal Training Studio",
+      "version": "c8d059438534",
+      "description": "A bold site for a personal trainer or strength studio, with a price builder, a 1RM plate calculator and free-consult booking.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/personal-training.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "images/band.jpg",
+        "images/coach-1.jpg",
+        "images/coach-2.jpg",
+        "images/coach-3.jpg",
+        "images/coach-4.jpg",
+        "images/hero.jpg",
+        "index.html",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my studio details",
+          "prompt": "Replace the studio name, address, phone, email and opening hours with mine. I will paste them in next."
+        },
+        {
+          "label": "Change my prices",
+          "prompt": "Update the training options and prices in the PROGRAMS data to match what I offer. Ask me for each option."
+        },
+        {
+          "label": "Add my coaches",
+          "prompt": "Replace the four coaches with my team: names, roles, specialties and photos. Ask me for the details."
+        },
+        {
+          "label": "Add a class timetable",
+          "prompt": "Add a weekly group-class timetable section after Training, with class names, times and coaches kept as data at the top of app.js."
+        },
+        {
+          "label": "Switch to pounds",
+          "prompt": "Make pounds the default unit across the site: the plate calculator, the logbook results and the board."
+        }
+      ]
+    },
+    {
+      "slug": "pest-control",
+      "name": "Pest Control Company",
+      "version": "016b0f0f3aec",
+      "description": "A bold field-guide website for a pest control company, with a pest identifier, instant quotes and inspection booking.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/pest-control.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "img/ant.jpg",
+        "img/bedbug.jpg",
+        "img/hero.jpg",
+        "img/mosquito.jpg",
+        "img/mouse.jpg",
+        "img/roach.jpg",
+        "img/termite.jpg",
+        "img/tick.jpg",
+        "img/wasp.jpg",
+        "index.html",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my business details",
+          "prompt": "Replace the company name, phone number, address, licence number, hours and service-area ZIP codes with my own business details. Ask me for anything you need."
+        },
+        {
+          "label": "Change the pests I treat",
+          "prompt": "Update the pest field guide so it lists only the pests my company treats, with my own treatment notes and starting prices for each."
+        },
+        {
+          "label": "Adjust plan prices",
+          "prompt": "Change the plan prices in the quote builder: tell me the current pricing rules first, then update them to the prices I give you."
+        },
+        {
+          "label": "Add a commercial page",
+          "prompt": "Add a section for commercial customers (restaurants, warehouses, offices) with a separate request form that asks for business name, site size and visit frequency."
+        }
+      ]
+    },
+    {
+      "slug": "pet-grooming",
+      "name": "Pet Grooming Salon",
+      "version": "320448c14db4",
+      "description": "A splashy one-page site for a dog and cat groomer, with prices by size and coat, online booking and a \"ready for pickup\" tracker.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/pet-grooming.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/band-retriever.jpg",
+        "photos/cat-persian.jpg",
+        "photos/cavalier.jpg",
+        "photos/dachshund.jpg",
+        "photos/fluffy-mix.jpg",
+        "photos/golden.jpg",
+        "photos/hero-samoyed.jpg",
+        "photos/kitten.jpg",
+        "photos/maine-coon.jpg",
+        "photos/pomeranian.jpg",
+        "photos/poodle-curly.jpg",
+        "photos/running-bichon.jpg",
+        "photos/smiley-mix.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my salon details",
+          "prompt": "Replace the salon name, address, phone, email, hours and social handle with my own details: "
+        },
+        {
+          "label": "Change my prices",
+          "prompt": "Update the services and add-ons on the price menu to match my price list, keeping prices by dog size and coat: "
+        },
+        {
+          "label": "Send bookings to me",
+          "prompt": "Send every booking to my email so I get each appointment request, and show the customer a confirmation once it is sent."
+        },
+        {
+          "label": "Add mobile grooming",
+          "prompt": "Add a mobile grooming van service: a section explaining it, the neighborhoods we cover with a travel fee, and an option for it in the booking form."
+        },
+        {
+          "label": "Add gift cards",
+          "prompt": "Add a gift card section where people can pick an amount and a design, write a message, and send a request to buy it."
+        }
+      ],
+      "instructions": "The salon content (details, hours, sizes, coats, services and prices, add-ons, groomers, visit stages, regulars, reviews, first-visit tips, policies and FAQ) is plain data at the top of app.js; change it there rather than in the HTML. The dog's name typed in the hero is reused across the page through data-dog-name and data-name-echo, so keep those hooks when editing. Bookings are saved in the visitor's browser and can also be POSTed to SHOP.bookingEndpoint. Photos in photos/ are CC0 from the WordPress Photo Directory."
+    },
+    {
+      "slug": "physical-therapy",
+      "name": "Physical Therapy Clinic",
+      "version": "432f985bce64",
+      "description": "A bold landing page for a physical therapy clinic, with a clickable body map, online booking, an insurance checker and live opening hours.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/physical-therapy.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/gym.jpg",
+        "photos/hero.jpg",
+        "photos/run.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my clinic details",
+          "prompt": "Replace the clinic name, address, phone, email and opening hours with my clinic's details. Ask me for them first."
+        },
+        {
+          "label": "Change the team",
+          "prompt": "Update the team list with my therapists: their names, credentials, what they specialise in and years in practice. Ask me for the details."
+        },
+        {
+          "label": "Edit prices and insurance",
+          "prompt": "Update the visit types, self-pay prices and the list of insurance plans we accept. Ask me for our current rates and plans."
+        },
+        {
+          "label": "Add pelvic health",
+          "prompt": "Add a pelvic health area to the body map and booking chips, with its own typical plan length, common conditions and therapist."
+        },
+        {
+          "label": "Send booking requests",
+          "prompt": "Make the booking form send each appointment request to me by email instead of only saving it in the visitor's browser."
+        }
+      ],
+      "instructions": "- All content (clinic details, hours, body map areas, recovery track, team, visit types, prices, insurers, FAQ) lives as data at the top of app.js. Change content there, not in index.html.\n- Keep the look: chalk background, near-black ink, one coral \"tape\" accent (#ff5a36), condensed Archivo display type with small IBM Plex Mono labels. Do not add new accent colors.\n- Sections are numbered as angles (000°, 045°, 090°, 135°, 180°). Keep that sequence if sections are added or removed.\n- Body map hotspots use x/y on a 200×400 figure. A new area needs an x/y on the figure and appears in the booking chips automatically.\n- Booking requests are saved to localStorage under \"aa-requests\" and can be downloaded as a calendar file; there is no backend unless the user asks for one."
+    },
+    {
+      "slug": "pizza-shop",
+      "name": "Pizza Shop Website",
+      "version": "e0a5f4ccfe6a",
+      "description": "Let customers order from your pizzeria's menu online.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/pizza-shop.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/bianca.jpg",
+        "photos/dolce.jpg",
+        "photos/funghi.jpg",
+        "photos/grandma.jpg",
+        "photos/hero.jpg",
+        "photos/limone.jpg",
+        "photos/margherita.jpg",
+        "photos/oven-fire.jpg",
+        "photos/pepperoni.jpg",
+        "photos/pizzaiolo.jpg",
+        "photos/prosciutto.jpg",
+        "photos/rocket.jpg",
+        "photos/slice.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Make it my shop",
+          "prompt": "Change the shop name, phone, the number orders are texted to, email, address, hours and time zone to mine. Here are my details: "
+        },
+        {
+          "label": "Put in my menu",
+          "prompt": "Replace the sample menu with mine, keeping the sections, sizes and tags. Here is my menu with prices: "
+        },
+        {
+          "label": "Use my food photos",
+          "prompt": "Replace the stock photos with photos of my own pies and my oven. I will upload them and tell you which dish each one is."
+        },
+        {
+          "label": "Take orders online",
+          "prompt": "Save each order instead of sending it by text, and add a private kitchen page where only my staff can see new orders come in and mark them ready."
+        },
+        {
+          "label": "Add a deal of the day",
+          "prompt": "Show a banner at the top of the page with today's special, and let customers add the special to their order in one tap."
+        }
+      ],
+      "instructions": "This project is a website for a pizza shop. Content lives as data at the top of app.js; keep it there when making changes:\n- SHOP holds the name, phone, the order number, email, address and time zone, and fills every place they appear. Change contact details there, not in the HTML. When the shop or menu changes, also update the <title> and meta description in index.html, which are static.\n- HOURS drives the open-now line, the hours table, the week of specials and the order times, in SHOP.timeZone.\n- MENU items belong to a CATEGORIES entry and price by SIZES keys. The build-a-pie (BUILDER), the order tray and the ticker all read this data; keep the same shape when adding items, sizes or toppings.\n- ZONES are the delivery ZIP codes, fees and minimums used by the ZIP check and the order tray.\n- There is no payment online. Orders go to SHOP.orderPhone by text or SHOP.email by email and the shop confirms them. Do not add card fields; if asked to take payment, explain it needs a payment provider.\n- The reviews, rating and review count are placeholders, and SAMPLE_CONTENT = true labels them as samples. Never invent reviews or ratings for the user's real shop; ask for real ones, or remove them. Set SAMPLE_CONTENT to false only once they are the shop's own.\n- The photos in photos/ are stock images. Suggest replacing them with the shop's own food photos.\n- Keep the call and order buttons easy to reach on a phone, including the bar fixed to the bottom of small screens."
+    },
+    {
+      "slug": "plumbing-service",
+      "name": "Plumbing Website",
+      "version": "75a3ede1e4e7",
+      "description": "Your plumbing business, with flat-rate prices and online booking.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/plumbing-service.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/bath-tap.jpg",
+        "photos/hero.jpg",
+        "photos/job-faucet.jpg",
+        "photos/job-repipe.jpg",
+        "photos/job-sink.jpg",
+        "photos/job-water-heater.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Make it my business",
+          "prompt": "Change the business name, phone, email, address, license, timezone, opening hours and the numbers under the hero to mine. Here are my details: "
+        },
+        {
+          "label": "Set my prices",
+          "prompt": "Update the service call fee, the flat-rate price list, the on-call fee and my promises to my own prices and terms: "
+        },
+        {
+          "label": "Set my service area",
+          "prompt": "Replace the towns and ZIP codes with the ones I cover, and tell me which are in the standard and extended zones: "
+        },
+        {
+          "label": "Use my job photos",
+          "prompt": "Replace the stock photos and sample jobs with my own. I will upload the photos and tell you what was wrong, what we did, the town and the month for each job."
+        },
+        {
+          "label": "Save bookings",
+          "prompt": "Make the booking form save each request instead of opening an email, and add a private page where only I can see them, with emergencies first."
+        }
+      ],
+      "instructions": "This project is a website for a local plumbing business. Content lives as data at the top of app.js; keep it there when making changes:\n- BUSINESS is the company identity: name, phone, email, address, region, license, rating, the four stats under the hero and timezone. It fills every place they appear. Change contact details there, not in the HTML. When the business, towns or prices change, also update the <title> and meta description in index.html, which are static.\n- OFFER and PRICES are the fees, promises and flat-rate price list. The booking form, hero price ticket and FAQ quote them, so keep the FAQ answers consistent when fees change.\n- FIRST_AID holds the emergency steps. Keep them short and safe: shut the water off first, keep away from water near electricity, no open flames on frozen pipes. Do not remove the gas-smell advice (leave the house, call the gas company or 911 from outside), here or in the FAQ and booking form.\n- TOWNS and ZONES are the service area. The ZIP checks, trip fees and same-day rule read them.\n- HOURS and AVAILABILITY drive the open/closed status, the on-call line and the arrival windows, in BUSINESS.timezone. The windows are requests the office confirms, not live bookings; never describe them as guaranteed appointments unless a real booking backend is added.\n- ENQUIRY is where bookings go: endpoint (a JSON POST) if set, otherwise an email to ENQUIRY.email or BUSINESS.email. Ask the user for their own destination; never leave example.com in a published site.\n- The reviews, rating, stats, jobs, license number and photos are placeholders, and SAMPLE_CONTENT = true labels them on the page. Never invent reviews, ratings, licenses, guarantees or job details for the user's real business; ask for real ones, or remove what they do not have. Set SAMPLE_CONTENT to false only once those are the user's own.\n- Keep the call button easy to reach on a phone, including the bar fixed to the bottom of small screens."
+    },
+    {
+      "slug": "landing-page",
+      "name": "Product Landing Page",
+      "version": "49bc78fbaa2c",
+      "description": "Product launch page with pricing and a waitlist.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/landing-page.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Make it about my product",
+          "prompt": "Rewrite the whole page for my product. Here is what it does and who it is for: "
+        },
+        {
+          "label": "Save waitlist sign-ups",
+          "prompt": "Make the waitlist form actually save the email addresses people submit, and give me a private page where I can see and export them."
+        },
+        {
+          "label": "Change the brand colors",
+          "prompt": "Change the brand color across the page to a deep green, and update the logo icon to match."
+        },
+        {
+          "label": "Add testimonials",
+          "prompt": "Add a testimonials section between pricing and the FAQ with three customer quotes, names and roles."
+        },
+        {
+          "label": "Add a dark mode",
+          "prompt": "Add a dark mode that follows my system setting, with a toggle in the header that remembers my choice."
+        }
+      ]
+    },
+    {
+      "slug": "real-estate-agent",
+      "name": "Real Estate Agent Website",
+      "version": "8829c7cbdef9",
+      "description": "Show your listings and book clients as a real estate agent.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/real-estate-agent.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/aerial-pools.jpg",
+        "photos/agent-face.jpg",
+        "photos/agent.jpg",
+        "photos/brick-terrace.jpg",
+        "photos/dining-bright.jpg",
+        "photos/dining.jpg",
+        "photos/dusk-rooftops.jpg",
+        "photos/hero-craftsman.jpg",
+        "photos/hillside-town.jpg",
+        "photos/ivy-cottage.jpg",
+        "photos/kitchen.jpg",
+        "photos/lake-dock.jpg",
+        "photos/living-room.jpg",
+        "photos/modern-gable.jpg",
+        "photos/stucco-ranch.jpg",
+        "photos/suburban-street.jpg",
+        "photos/sunroom.jpg",
+        "photos/townhomes.jpg",
+        "photos/yellow-door.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Make it my business",
+          "prompt": "Change the agent name, brokerage, license numbers, phone, email, office, service area and specialty to mine. Here are my details: "
+        },
+        {
+          "label": "Add my listings",
+          "prompt": "Replace the sample listings with my own. I will upload the photos and give you the address, price, status, beds, baths, square feet and listing link for each."
+        },
+        {
+          "label": "Use my booking link",
+          "prompt": "Make every \"Book a consultation\" button open my booking page: "
+        },
+        {
+          "label": "Set my neighborhoods",
+          "prompt": "Replace the five sample neighborhoods with the areas I work in, with my own median prices, typical homes and the tip I give buyers for each: "
+        },
+        {
+          "label": "Save enquiries",
+          "prompt": "Make the contact form save each message instead of opening an email, and add a private page where only I can read them, filtered by buying or selling."
+        }
+      ],
+      "instructions": "This project is a website for a real estate agent. Content lives as data at the top of app.js; keep it there when making changes:\n- AGENT holds the name, brokerage, license numbers, phone, email, office, area and specialty, and fills every place they appear. Change them there, not in the HTML. When they change, also update the <title> and meta description in index.html, which are static.\n- AGENT.bookingUrl drives every \"Book a consultation\" button. When it is empty the buttons open the enquiry form. Keep the buttons prominent, including the bar fixed to the bottom of small screens.\n- SECTIONS turns sections off, and a section with an empty list hides itself and its menu link. To remove a section (for example a new agent with no listings or reviews yet), set it to false or empty its list rather than deleting the HTML.\n- The stats, listings, neighborhood figures, testimonials, recent sales, license numbers and headshot are placeholders, and SAMPLE_CONTENT = true labels them as samples on the page. Never invent reviews, sales figures, prices, licenses or credentials for the user's real business; ask for real ones, or remove what they do not have. Set SAMPLE_CONTENT to false only once these are the user's own.\n- Keep the brokerage name, license numbers and the fair housing line in the footer, since many places require them on agent websites. Change the wording only to match the user's brokerage or local rules.\n- The photos in photos/ are stock images. Suggest replacing them with the agent's headshot and real listing photos."
+    },
+    {
+      "slug": "restaurant",
+      "name": "Restaurant",
+      "version": "25b8f44b6b18",
+      "description": "A full-service restaurant site with menus, live hours, table booking, private dining and gift cards.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/restaurant.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/about.jpg",
+        "photos/dish-pass.jpg",
+        "photos/dish-pasta.jpg",
+        "photos/dish-salmon.jpg",
+        "photos/g-bulbs.jpg",
+        "photos/g-candles.jpg",
+        "photos/g-drinks.jpg",
+        "photos/g-ingredients.jpg",
+        "photos/g-kitchen.jpg",
+        "photos/g-snacks.jpg",
+        "photos/gift.jpg",
+        "photos/hero.jpg",
+        "photos/room-cellar.jpg",
+        "photos/room-garden.jpg",
+        "photos/room-house.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Make it my restaurant",
+          "prompt": "Change the restaurant name, address, phone, hours and menus to mine: "
+        },
+        {
+          "label": "Save bookings for staff",
+          "prompt": "Store every reservation request in a backend and add a password-protected page where staff can see the day's bookings and confirm or cancel them."
+        },
+        {
+          "label": "Add an events calendar",
+          "prompt": "Add an events section for wine dinners and holiday menus, each with a date, price per guest, seats left and a button that books it."
+        },
+        {
+          "label": "Sell gift cards online",
+          "prompt": "Let guests pay for gift cards online by card, choosing the amount, the recipient's name and a personal message."
+        },
+        {
+          "label": "Add a Spanish version",
+          "prompt": "Add a language switcher with Spanish translations of the menus, hours, booking form and every heading."
+        }
+      ],
+      "instructions": "- The restaurant's details, hours, menus, specials, seating and private rooms are plain data at the top of app.js (CONFIG, HOURS, CLOSED_DATES, SEATING, SPECIALS, DIETS, MENUS, ROOMS). Change content there rather than writing it into index.html, and keep each kind of content in one place.\n- HOURS drives the open-now status, the hours table, the footer hours, the bookable dates and the table times. Change opening hours only in HOURS and CLOSED_DATES.\n- Bookings, private dining enquiries, gift cards and newsletter sign-ups go through sendRequest(): POSTed as JSON to CONFIG.formEndpoint when it is set, otherwise opened as an email to CONFIG.email. They are requests the restaurant confirms. Never tell a guest a table is confirmed unless a real backend has accepted it.\n- Keep menus as real text with prices and dietary tags, never images or PDFs, so they stay readable on phones and by search engines.\n- Parties larger than CONFIG.maxPartyOnline are sent to private dining. Keep that route when changing the booking form.\n- Colors, fonts and spacing are CSS variables in :root in styles.css. Change the palette there, and keep the theme-color meta tag and icon.svg matching the main color."
+    },
+    {
+      "slug": "roofing-company",
+      "name": "Roofing Company",
+      "version": "f7a1878e6edf",
+      "description": "A roofing contractor site with an instant roof estimator, a live color preview, a storm damage check and inspection booking.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/roofing-company.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/burgundy-seam.jpg",
+        "photos/charcoal-seam.jpg",
+        "photos/craftsman-shingle.jpg",
+        "photos/crew-ridge.jpg",
+        "photos/farmhouse-shingle.jpg",
+        "photos/rain-on-roof.jpg",
+        "photos/ranch-seam.jpg",
+        "photos/storm-damage.jpg",
+        "photos/white-seam.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my business details",
+          "prompt": "Replace Slatewright Roofing with my company's name, phone, email, license number, address and service towns everywhere on the page. Here they are:"
+        },
+        {
+          "label": "Set my prices",
+          "prompt": "Update the roof estimator with my installed price per square for each material, my tear-off price per layer, and my permit and disposal fee."
+        },
+        {
+          "label": "Show monthly payments",
+          "prompt": "Under the estimate, show the monthly payment for the current price range on 12-month, 5-year and 10-year financing terms."
+        },
+        {
+          "label": "Add a gutter estimate",
+          "prompt": "Add seamless gutters and gutter guards to the estimator, priced per linear foot from the house footprint, with their own color choices."
+        },
+        {
+          "label": "Keep a list of requests",
+          "prompt": "Save every inspection request to my account and add a private page where I can see new requests and mark them as scheduled."
+        }
+      ],
+      "instructions": "This is a one-page website for a roofing contractor: index.html, styles.css, app.js and photos/.\nBusiness details, estimator prices, materials and their colors, roof shapes, pitch and height surcharges and the storm check items are plain data at the top of app.js (BUSINESS, MATERIALS, SHAPES, PRICING, STORM_SIGNS, VERDICTS). Change that data rather than the code below it.\nThe phone number, email, license number, address and service towns are also written in index.html. When the user changes one, update every place it appears in both files.\nThe hero photos are the .hero-slide images in index.html, one numbered .pager-dot button each; add or remove both together. The quick price card under the hero fills in the estimator and lists the materials from MATERIALS.\nThe estimator drawing is SVG built by drawHouse() in app.js, placed in a 600 x 470 space with a viewBox that zooms to fit the house. Keep new shapes on or near the house so they stay in frame, and give a new material a texture pattern in index.html whose id is tex-<texture>.\nThe request form posts JSON to BUSINESS.formEndpoint when it is set; otherwise it writes the request into the visitor's email app, addressed to BUSINESS.email. Do not tell the user requests are saved or delivered anywhere else unless you build that.\nThe prices are illustrative. When the user gives their own, replace them and keep the note under the price."
+    },
+    {
+      "slug": "tattoo-studio",
+      "name": "Tattoo Studio",
+      "version": "061b0505f0a6",
+      "description": "A blackletter tattoo studio site with an artist ledger, a flash wall you can claim from, a booking slip with live estimates and day-by-day aftercare.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/tattoo-studio.webp",
+      "files": [
+        "app.js",
+        "flash-art.js",
+        "icon.svg",
+        "images/hero.jpg",
+        "images/work-1.jpg",
+        "images/work-2.jpg",
+        "images/work-3.jpg",
+        "images/work-4.jpg",
+        "images/work-5.jpg",
+        "images/work-6.jpg",
+        "images/work-7.jpg",
+        "images/work-8.jpg",
+        "index.html",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my studio details",
+          "prompt": "Replace the studio name, address, hours, phone, email and Instagram with my own details. I will paste them next."
+        },
+        {
+          "label": "Add my artists",
+          "prompt": "Replace the five artists with my team: their names, styles, hourly rates and whether their books are open. I will list them next."
+        },
+        {
+          "label": "Swap in my flash",
+          "prompt": "Let me upload photos of my own flash sheets and use them on the flash wall instead of the drawn designs, with my prices."
+        },
+        {
+          "label": "Email booking requests",
+          "prompt": "Send each booking request to my email with all its details, so requests do not only stay on the visitor's device."
+        },
+        {
+          "label": "Add a gift card page",
+          "prompt": "Add a gift card section where people choose an amount, write a message and get a printable card with a code."
+        }
+      ],
+      "instructions": "This is a tattoo studio website. All studio content (details, hours, pricing, artists, portfolio, flash, placements, aftercare, FAQ) is plain data at the top of app.js; change content there instead of in the HTML. Flash designs are SVG drawings in flash-art.js, referenced by key from FLASH[].art. Keep the look: ink black, bone and stencil violet, Pirata One blackletter set very large against small IBM Plex Mono labels. Booking requests and claimed flash are saved in the visitor's browser only; say so if the user asks where requests go."
+    },
+    {
+      "slug": "tax-preparation",
+      "name": "Tax Preparation Service",
+      "version": "432566da0308",
+      "description": "A tax office site with a line-by-line fee worksheet, a document checklist, deadline alerts and intro call booking.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/tax-preparation.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/kitchen-table.jpg",
+        "photos/preparer-andre.jpg",
+        "photos/preparer-claire.jpg",
+        "photos/preparer-margaret.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my firm's details",
+          "prompt": "Replace the business name, address, phone, email, hours, team and fees with my firm's details. Ask me for anything you need."
+        },
+        {
+          "label": "Add a client portal",
+          "prompt": "Add a client portal where clients sign in through a backend I configure, upload their tax documents securely and see the status of their return."
+        },
+        {
+          "label": "Add a Spanish version",
+          "prompt": "Add an English/Spanish language switch with a full Spanish translation of the page, including the fee worksheet and checklist."
+        },
+        {
+          "label": "Add a tax tips blog",
+          "prompt": "Add a tax tips section with short articles on common questions, like quarterly payments for freelancers and what to do with an IRS letter."
+        },
+        {
+          "label": "Send deadline reminders",
+          "prompt": "Add a sign-up for email reminders before each federal tax deadline, and save the sign-ups so I can see them."
+        }
+      ],
+      "instructions": "The page content is plain data at the top of app.js: BUSINESS (name, contact details, hours, form endpoint), DEADLINES, FEES, SITUATIONS, CHECKLIST, TEAM, REVIEWS and FAQ. Change content there instead of hard-coding it in the markup; elements marked data-biz are filled from BUSINESS. The <title> and meta description in index.html are not, so update them too when the business changes.\nThe fee worksheet, the \"Who we help\" tabs (their \"from\" price is the total of their preset), the document checklist (groups appear while their `when` fee line is on the worksheet) and the booking request all read FEES, so keep fee ids in sync when adding or renaming lines.\nChecklist item ids remember the visitor's ticks on their device, so keep them stable when rewording an item.\nBooking requests are POSTed as JSON to BUSINESS.formEndpoint when set; otherwise the form opens an email draft to BUSINESS.email. Never ask visitors to send tax documents by email.\nKeep the notes that fee estimates are confirmed at the intro call, that nothing on the site is tax advice for a visitor's situation, and that the business is not affiliated with the IRS."
+    },
+    {
+      "slug": "trucking-company",
+      "name": "Trucking Company Website",
+      "version": "e504e53456da",
+      "description": "Freight carriers can quote loads and hire drivers here.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/trucking-company.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/cab-view.jpg",
+        "photos/cold-dock.jpg",
+        "photos/driver-training.jpg",
+        "photos/loading-dock.jpg",
+        "photos/night-highway.jpg",
+        "photos/oversize-load.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Make it my company",
+          "prompt": "Change the company name, phone, email, address, USDOT and MC numbers, insurance, timezone and office hours to mine. Here are my details: "
+        },
+        {
+          "label": "Set my lanes",
+          "prompt": "Replace the home terminal, cities and weekly lanes with the ones I run. Here they are, with how many trucks a week go on each: "
+        },
+        {
+          "label": "Set my rates",
+          "prompt": "Update the trailers I pull and the ballpark rate per mile, minimum charge and off-lane markup to my numbers: "
+        },
+        {
+          "label": "Update driver pay",
+          "prompt": "Change the driver pay per mile, stop pay, home time, perks, positions and experience rule to match what I offer: "
+        },
+        {
+          "label": "Save requests",
+          "prompt": "Make the rate request and driver application save each submission instead of opening an email, and add a private page where only I can see them, newest first."
+        }
+      ],
+      "instructions": "This project is a website for a trucking company (a truckload carrier). Content lives as data at the top of app.js; keep it there when making changes:\n- BUSINESS is the company identity: name, phone, email, address, USDOT and MC numbers, insurance amounts and timezone. It fills every place they appear. Change contact details there, not in the HTML. When the company, base city or lanes change, also update the <title> and meta description in index.html, which are static.\n- EQUIPMENT and RATES are the trailers and ballpark prices. The rate request quotes them; its price is labeled a guide, not a quote, and must stay that way unless the user says their rates are fixed. RATES.show = false hides the price.\n- CITIES, HOME and LANES are where the company runs. The map, departures board, rate request cities, miles and transit days all read them. Miles are estimated from coordinates unless a lane sets miles.\n- DRIVERS drives the pay calculator, perks and the application. Keep the calculator labeled an estimate, not an offer.\n- HOURS is when the office is staffed; dispatch is described as 24/7. If the user does not run 24/7 dispatch, change that wording everywhere.\n- ENQUIRY is where rate requests and applications go: endpoint (a JSON POST) if set, otherwise an email to ENQUIRY.quotes or ENQUIRY.drivers, falling back to BUSINESS.email. Ask the user for their own destination; never leave example.com in a published site.\n- The USDOT and MC numbers, insurance, safety record, stats, reviews and photos are placeholders, and SAMPLE_CONTENT = true labels them on the page and hides the FMCSA lookup link. Never invent authority numbers, insurance, safety ratings, inspection rates, reviews or stats for the user's real company; ask for real ones, or remove what they do not have. Set SAMPLE_CONTENT to false only once those are the user's own.\n- Do not describe the company as a broker unless the user says it is one; the copy says it hauls on its own trucks."
+    },
+    {
+      "slug": "wedding-photography",
+      "name": "Wedding Photographer",
+      "version": "b39d6065e89c",
+      "description": "An editorial site for a wedding photographer, with contact-sheet galleries, a coverage planner and a date checker.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/wedding-photography.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "index.html",
+        "photos/aisle.jpg",
+        "photos/big-sky.jpg",
+        "photos/cliff-embrace.jpg",
+        "photos/columns.jpg",
+        "photos/desert-wind.jpg",
+        "photos/dock.jpg",
+        "photos/embrace-back.jpg",
+        "photos/footbridge.jpg",
+        "photos/forehead-kiss.jpg",
+        "photos/forest-bride.jpg",
+        "photos/forest-path.jpg",
+        "photos/golden-field.jpg",
+        "photos/laughing-veil.jpg",
+        "photos/long-tables.jpg",
+        "photos/pond-dusk.jpg",
+        "photos/ring-bw.jpg",
+        "photos/smile-bw.jpg",
+        "photos/stairs.jpg",
+        "photos/swing.jpg",
+        "photos/veil-bw.jpg",
+        "photos/veil-close.jpg",
+        "photos/window-dance.jpg",
+        "photos/window-light.jpg",
+        "photos/woods-walk.jpg",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my name and photos",
+          "prompt": "Change the photographer name everywhere to mine, and replace the stories in the contact sheets with my own weddings. I will upload the photos."
+        },
+        {
+          "label": "Update my prices",
+          "prompt": "Update the hourly rate, base fee, add-ons and travel fees in the planner to my real prices, and make sure the three collections still add up."
+        },
+        {
+          "label": "Mark my booked dates",
+          "prompt": "Update the availability calendar with my booked and on-hold dates for the next two years. I will paste the list."
+        },
+        {
+          "label": "Add a videography add-on",
+          "prompt": "Add a short wedding film as an add-on in the coverage planner, with its own price and a line in the FAQ explaining what is included."
+        }
+      ],
+      "instructions": "- All content (names, stories, prices, add-ons, travel fees, booked and held dates, letters, FAQ) lives as plain data at the top of app.js. Change it there, not in the rendered HTML.\n- Collection prices are computed from RATES and ADDONS. Keep the price list and the coverage planner on the same numbers.\n- Keep the look: bone paper, ink and one oxblood accent, Instrument Serif with DM Mono labels, and the dark film-strip contact sheets with the circled pick."
+    },
+    {
+      "slug": "yoga-studio",
+      "name": "Yoga Studio",
+      "version": "c9af24ea2bc6",
+      "description": "A yoga studio site with a live weekly timetable, mat booking and waitlists, passes, teachers and hours.",
+      "category": "Website",
+      "thumbnail": "/template-thumbs/yoga-studio.webp",
+      "files": [
+        "app.js",
+        "icon.svg",
+        "images/candle.jpg",
+        "images/cave.jpg",
+        "images/field.jpg",
+        "images/fog.jpg",
+        "images/pool.jpg",
+        "images/saltflat.jpg",
+        "images/sea.jpg",
+        "images/shore.jpg",
+        "index.html",
+        "styles.css"
+      ],
+      "workers": [],
+      "suggestions": [
+        {
+          "label": "Use my studio details",
+          "prompt": "Replace the studio name, address, phone, email, opening hours and location with my own studio's details. Ask me for anything you need."
+        },
+        {
+          "label": "Change the timetable",
+          "prompt": "Update the weekly timetable with my real classes, teachers and mat counts. Ask me for my schedule first."
+        },
+        {
+          "label": "Add a workshops page",
+          "prompt": "Add a workshops and retreats section with dates, prices and a sign-up form, styled to match the rest of the site."
+        },
+        {
+          "label": "Save bookings online",
+          "prompt": "Store mat reservations and waitlists in a real backend so the studio can see who booked each class, instead of only on the visitor's device."
+        },
+        {
+          "label": "Try a cooler palette",
+          "prompt": "Recolour the site around a cool sea-blue morning instead of warm sunrise oranges, keeping the dawn-to-night idea."
+        }
+      ],
+      "instructions": "- All studio content (details, hours, class styles, teachers, the weekly timetable, prices and FAQ) lives as plain data at the top of app.js. Change content there rather than in the HTML.\n- The page runs from dawn at the top to night at the bottom: each section's top background colour matches the previous section's bottom colour. Keep that chain intact when adding or reordering sections.\n- Times on the timetable, sunrise/sunset and \"open now\" are in STUDIO.timeZone, not the visitor's time zone."
+    }
+  ]
+}

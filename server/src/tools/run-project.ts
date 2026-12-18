@@ -2,7 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, resolve, sep } from "node:path";
 import type { Tool } from "./types.js";
 import { isProtected } from "./types.js";
-import { findAvailablePort, portFromCommand, spyroReservedPorts, urlsFromOutput } from "../ports.js";
+import { explicitPortsFromCommand, findAvailablePort, portFromCommand, spyroReservedPorts, urlsFromOutput } from "../ports.js";
 
 const delay = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -31,13 +31,14 @@ function devCommand(project: string, pkg: any, port: number): { command: string;
     let command = runner === "npm" ? "npm run " + script : runner === "pnpm" ? "pnpm run " + script : runner === "bun" ? "bun run " + script : "yarn " + script;
     const deps = { ...pkg.dependencies, ...pkg.devDependencies };
     if (deps.vite || /\bvite\b/i.test(pkg.scripts[script] || "")) {
-      const args = `--host 127.0.0.1 --port ${port} --strictPort`;
+      // Bind 0.0.0.0 so Spyro Box LAN QR works on phone (same WiFi). Internet mode uses tunnel.
+      const args = `--host 0.0.0.0 --port ${port} --strictPort`;
       command += runner === "yarn" ? ` ${args}` : ` -- ${args}`;
     }
     return { command, next: Boolean(pkg.dependencies?.next || pkg.devDependencies?.next), runner, script };
   }
   if (existsSync(resolve(project, "manage.py"))) return { command: process.platform === "win32" ? `py -3 manage.py runserver 127.0.0.1:${port}` : `python manage.py runserver 127.0.0.1:${port}`, next: false, runner };
-  if (existsSync(resolve(project, "index.html"))) return { command: process.platform === "win32" ? `py -3 -m http.server ${port} --bind 127.0.0.1` : `python3 -m http.server ${port} --bind 127.0.0.1`, next: false, runner };
+  if (existsSync(resolve(project, "index.html"))) return { command: process.platform === "win32" ? `py -3 -m http.server ${port} --bind 0.0.0.0` : `python3 -m http.server ${port} --bind 0.0.0.0`, next: false, runner };
   return null;
 }
 
@@ -93,6 +94,47 @@ async function launchAndObserve(
   return { id: handle.id, command, done: Boolean(read?.done), exitCode: read?.exitCode ?? null, output };
 }
 
+/** Dependency installation is a finite command, not a server. Wait for its
+ * actual exit instead of probing an HTTP URL (which can belong to a stale
+ * server) and accidentally starting the app while the install is still busy. */
+async function installDependencies(
+  command: string,
+  project: string,
+  ctx: Parameters<Tool["execute"]>[1],
+  env?: Record<string, string>,
+): Promise<{ id: string; exitCode: number | null; output: string; done: boolean }> {
+  const handle = ctx.shells!.start(command, project, 10 * 60 * 1000, ctx.signal, undefined, env);
+  let offset = 0;
+  let output = "";
+  let lastProgress = 0;
+  ctx.emit({ type: "tool_progress", id: ctx.callId, text: "Installing project dependencies…" });
+  while (true) {
+    if (ctx.signal?.aborted) {
+      ctx.shells!.kill(handle.id);
+      break;
+    }
+    const read = ctx.shells!.read(handle.id, offset);
+    if (read) {
+      offset = read.readOffset;
+      output = (output + read.output).slice(-16_000);
+      if (Date.now() - lastProgress >= 3000 && !read.done) {
+        const latest = output.trim().split("\n").slice(-2).join(" ").slice(-180);
+        ctx.emit({
+          type: "tool_progress",
+          id: ctx.callId,
+          text: latest ? `Installing dependencies… ${latest}` : "Installing project dependencies…",
+        });
+        lastProgress = Date.now();
+      }
+      if (read.done) return { id: handle.id, exitCode: read.exitCode, output, done: true };
+    }
+    await delay(250);
+  }
+  const final = ctx.shells!.read(handle.id, offset);
+  if (final?.output) output = (output + final.output).slice(-16_000);
+  return { id: handle.id, exitCode: final?.exitCode ?? null, output, done: Boolean(final?.done) };
+}
+
 export const runProjectTool: Tool = {
   name: "run_project",
   description:
@@ -141,8 +183,10 @@ export const runProjectTool: Tool = {
     const command = String(args.command || detected?.command || "").trim();
     if (!command) return "Could not find a dev/start script in " + basename(project) + ". Pass the project's start command explicitly.";
     const requestedPort = portFromCommand(command);
-    if (requestedPort && reserved.has(requestedPort)) {
-      return `Refusing to start this project on port ${requestedPort}: Spyro Studio is already using that localhost port. Remove the hard-coded port from the command so Spyro can assign ${projectPort}, or choose another free port.`;
+    const reservedPort = [...explicitPortsFromCommand(command)].find((port) => reserved.has(port))
+      || (requestedPort && reserved.has(requestedPort) ? requestedPort : null);
+    if (reservedPort) {
+      return `Refusing to start this project on port ${reservedPort}: Spyro Studio is already using that localhost port. Remove the hard-coded port from the command so Spyro can assign ${projectPort}, or choose another free port.`;
     }
     const isNext = Boolean(detected?.next || /\bnext(?:\s|$)|next\.js/i.test(command));
     const projectEnv = {
@@ -158,12 +202,14 @@ export const runProjectTool: Tool = {
     const needsInstall = runner !== "bun" && !existsSync(resolve(project, "node_modules"));
     if (needsInstall || args.install === true) {
       const installCmd = installCommand(runner);
-      let installResult = await launchAndObserve(installCmd, project, ctx, expectedUrl, projectEnv);
-      if (!installResult.url && installResult.done && installResult.exitCode !== 0) {
-        return `Dependency install failed (${installCmd}) in ${project}.\nExit code: ${installResult.exitCode}\n${installResult.output.trim() || "No output."}`;
+      const installResult = await installDependencies(installCmd, project, ctx, projectEnv);
+      if (!installResult.done || installResult.exitCode !== 0) {
+        const state = installResult.done ? `exit code ${installResult.exitCode}` : "was cancelled or timed out";
+        return `Dependency install ${state} (${installCmd}) in ${project}. Spyro did not start the project server.\nManaged shell: ${installResult.id}\n${installResult.output.trim() || "No install output."}`;
       }
     }
 
+    ctx.emit({ type: "tool_progress", id: ctx.callId, text: "Starting the project preview…" });
     let result = await launchAndObserve(command, project, ctx, expectedUrl, projectEnv);
     if (result.url) {
       return (

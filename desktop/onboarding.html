@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spyro Studio — Setup</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: linear-gradient(135deg, #0f0f23 0%, #1a1a3e 50%, #0f0f23 100%);
+      color: #e0e0e0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .container {
+      width: 100%;
+      max-width: 620px;
+      padding: 40px;
+      text-align: center;
+    }
+    .logo {
+      width: 80px;
+      height: 80px;
+      margin: 0 auto 20px;
+      background: linear-gradient(135deg, #6366f1, #8b5cf6);
+      border-radius: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 36px;
+      font-weight: bold;
+      color: white;
+    }
+    h1 {
+      font-size: 28px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      background: linear-gradient(135deg, #6366f1, #8b5cf6, #ec4899);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .subtitle {
+      font-size: 16px;
+      color: #9ca3af;
+      margin-bottom: 30px;
+    }
+    .features {
+      text-align: left;
+      margin-bottom: 30px;
+    }
+    .feature {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 16px;
+      margin-bottom: 6px;
+      border-radius: 10px;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.1);
+    }
+    .feature-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: bold;
+      flex-shrink: 0;
+      background: #10b981;
+      color: white;
+    }
+    .feature-info {
+      flex: 1;
+    }
+    .feature-name {
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .feature-desc {
+      font-size: 12px;
+      color: #9ca3af;
+      margin-top: 2px;
+    }
+    .btn {
+      padding: 14px 40px;
+      border: none;
+      border-radius: 10px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      background: linear-gradient(135deg, #6366f1, #8b5cf6);
+      color: white;
+    }
+    .btn:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(99, 102, 241, 0.4);
+    }
+    .status-text {
+      font-size: 13px;
+      color: #9ca3af;
+      margin-top: 15px;
+      min-height: 20px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="logo">S</div>
+    <h1>Welcome to Spyro Studio</h1>
+    <p class="subtitle">Your AI-powered development environment is ready</p>
+
+    <div class="features">
+      <div class="feature">
+        <div class="feature-icon">✓</div>
+        <div class="feature-info">
+          <div class="feature-name">Spyro Studio (Chat)</div>
+          <div class="feature-desc">AI chat, code generation, and project management</div>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">✓</div>
+        <div class="feature-info">
+          <div class="feature-name">Spyro Max (Builder)</div>
+          <div class="feature-desc">OpenHands agent canvas for building applications</div>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">✓</div>
+        <div class="feature-info">
+          <div class="feature-name">Nemotron Model</div>
+          <div class="feature-desc">nvidia/nemotron-3-ultra-550b-a55b:free (default)</div>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">✓</div>
+        <div class="feature-info">
+          <div class="feature-name">Port Protection</div>
+          <div class="feature-desc">Port 8791 protected — agent can never kill Spyro's own port</div>
+        </div>
+      </div>
+    </div>
+
+    <button class="btn" onclick="continueToApp()">Continue to Spyro Studio</button>
+    <div id="status-text" class="status-text"></div>
+  </div>
+
+  <script>
+    function continueToApp() {
+      document.getElementById('status-text').textContent = 'Starting Spyro Studio...';
+      document.getElementById('btn-continue').disabled = true;
+      document.getElementById('btn-continue').textContent = 'Starting...';
+      // Close the window directly - the 'closed' event handler in main.js
+      // will resolve the promise and start the server
+      setTimeout(function() {
+        window.close();
+      }, 500);
+    }
+    // Auto-continue after 2 seconds
+    window.addEventListener('DOMContentLoaded', function() {
+      setTimeout(function() {
+        continueToApp();
+      }, 2000);
+    });
+  </script>
+</body>
+</html>

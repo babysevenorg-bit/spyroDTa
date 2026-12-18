@@ -139,7 +139,9 @@ export class OpenAICompatibleProvider implements Provider {
     // the endpoint understands and stay silent for models that support neither.
     const effort = this.reasoningEffort;
     if (effort && effort !== "auto" && !/^(ollama|openai-compatible)$/.test(this.name)) {
-      const wantsReasoning = /^(openai|openrouter|deepseek|xai|nvidia)$/.test(this.name);
+      // Nvidia NIM rejects reasoning_effort for some models (e.g. qwen) with a 200 SSE error.
+      const nvidiaSupportsReasoning = this.name === "nvidia" && /nemotron|deepseek|r1/i.test(this.model);
+      const wantsReasoning = /^(openai|openrouter|deepseek|xai)$/.test(this.name) || nvidiaSupportsReasoning;
       const wantsThinking = this.name === "anthropic";
       if (wantsReasoning) {
         (body as any).reasoning_effort = effort === "medium" ? "medium" : effort;
@@ -190,14 +192,15 @@ export class OpenAICompatibleProvider implements Provider {
       // "Invalid state: ReadableStream is locked".
       lastText = await res.text().catch(() => "");
       bodyConsumed = true;
-      // Rate limits must not be retried in a tight loop. Providers often send
-      // Retry-After values measured in minutes, and each retry can consume more
-      // quota or worsen an in-flight request limit. Surface the limit to the
-      // caller immediately so team runs can stop before starting more members.
-      // 5xx errors remain retryable because they are usually transient.
-      const retryable = res.status >= 500;
+      // Retry transient 5xx and rate limits with backoff. Rate limits are common
+      // on free tiers; retrying here + fallback providers gives resilience.
+      const retryable = res.status >= 500 || res.status === 429;
       if (!retryable || attempt === ATTEMPTS) break;
-      const wait = 700 * Math.pow(2, attempt - 1) + Math.floor(Math.random() * 350);
+      const retryAfter = Number(res.headers.get('retry-after') || 0);
+      const wait = res.status === 429
+        ? Math.min(15000, (retryAfter > 0 ? retryAfter * 1000 : 1500 * Math.pow(2, attempt - 1)) + Math.floor(Math.random() * 400))
+        : 700 * Math.pow(2, attempt - 1) + Math.floor(Math.random() * 350);
+      console.log(`[provider] ${this.name} ${res.status}, retrying in ${wait}ms (attempt ${attempt}/${ATTEMPTS})`);
       await new Promise((r) => setTimeout(r, wait));
     }
     if (!res) throw new Error(`${this.name} gave no response.`);
@@ -248,7 +251,8 @@ export class OpenAICompatibleProvider implements Provider {
           `This usually means an API key is required — add one for ${this.name} in Settings.`,
       );
     }
-    const sseBody = first ? prependChunk(stream, first) : stream;
+    // peekStream already returns a stream that includes the first chunk.
+    const sseBody = stream;
 
     const toolAcc = new Map<number, { id: string; name: string; args: string }>();
     let sawText = false;
@@ -262,6 +266,11 @@ export class OpenAICompatibleProvider implements Provider {
         json = JSON.parse(line);
       } catch {
         continue;
+      }
+      if (json.error) {
+        const msg = json.error?.message || json.error?.type || JSON.stringify(json.error).slice(0, 300);
+        const code = json.error?.code ? ` (${json.error.code})` : "";
+        throw new Error(`${this.name} error${code}: ${msg}`);
       }
 
       if (json.usage) {

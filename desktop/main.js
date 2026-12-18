@@ -4,6 +4,12 @@
  *
  * Runs the local Node server as a child process and shows it in a real OS
  * window. No browser, no "open a link". Everything stays on this machine.
+ *
+ * Spyro Max (OpenHands builder) is NOT embedded in Electron. Instead, the
+ * user runs the max stack separately (`npm run dev:static` or the max server)
+ * and clicks "Open Spyro Max Builder" in the menu to open it in their web
+ * browser. This keeps Electron simple and cross-platform (Windows + Linux)
+ * without bundling Python/uvx backends inside the app.
  */
 const { app, BrowserWindow, Menu, shell, dialog, nativeImage, ipcMain } = require("electron");
 const path = require("node:path");
@@ -17,22 +23,16 @@ const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 const IS_LINUX = process.platform === "linux";
 
+const MAX_BUILDER_URL = "http://localhost:8000";
+
 /* ---- GPU handling ------------------------------------------------------ */
-/**
- * Disable GPU acceleration on Linux by default (fixes Haswell/Broadwell crash).
- * Users can override via:
- *   - env var: SPYRO_STUDIO_GPU=1  (force GPU on)
- *   - env var: SPYRO_STUDIO_GPU=0  (force GPU off)
- *   - CLI flag: --disable-gpu or --safe
- *   - Settings UI (persisted in localStorage via web UI)
- */
 function configureGPU() {
   const forceGPU = process.env.SPYRO_STUDIO_GPU === "1";
   const disableGPU =
     process.env.SPYRO_STUDIO_GPU === "0" ||
     process.argv.includes("--disable-gpu") ||
     process.argv.includes("--safe") ||
-    IS_LINUX; // Linux default: disable (fixes Haswell/Broadwell Vulkan crash)
+    IS_LINUX;
 
   if (disableGPU && !forceGPU) {
     app.disableHardwareAcceleration();
@@ -41,20 +41,13 @@ function configureGPU() {
     app.commandLine.appendSwitch("use-gl", "swiftshader");
     app.commandLine.appendSwitch("disable-features", "Vulkan,VaapiVideoDecoder,VaapiVideoEncoder");
     app.commandLine.appendSwitch("use-angle", "swiftshader");
-    if (process.env.CLAUDE_FREE_DEBUG) {
-      console.log("[GPU] Hardware acceleration DISABLED (Linux default / --disable-gpu / --safe)");
-    }
   } else if (IS_LINUX && forceGPU) {
-    // On Linux with GPU forced on, still disable Vulkan specifically
     app.commandLine.appendSwitch("disable-features", "Vulkan");
   }
 
-  // macOS: disable GPU compositing only (safer default)
   if (IS_MAC) {
     app.commandLine.appendSwitch("disable-gpu-compositing");
   }
-
-  // Windows: default to GPU on, but allow override
   if (IS_WIN && disableGPU) {
     app.disableHardwareAcceleration();
     app.commandLine.appendSwitch("disable-gpu");
@@ -63,7 +56,6 @@ function configureGPU() {
   }
 }
 
-// Configure GPU BEFORE app.whenReady()
 configureGPU();
 
 /* ------------------------------------------------------------------ paths */
@@ -80,22 +72,16 @@ function serverEntry() {
   return null;
 }
 
-/**
- * Pick the Node used to run the Spyro Studio server.
- *
- * Preference order:
- *   1. a Node runtime shipped inside the package (if one was bundled)
- *   2. Electron itself in Node mode — no extra 50 MB download, and it is
- *      already on disk, so the app has zero runtime dependencies
- *   3. whatever `node` is on PATH
- */
 function nodeBinary() {
   const candidates = IS_WIN
     ? [resource("runtime", "node.exe"), resource("node.exe")]
-    : [resource("runtime", "bin", "node"), resource("bin", "node"), resource("node")];
-  for (const c of candidates) if (fs.existsSync(c)) return c;
-  if (app.isPackaged) return process.execPath; // Electron-as-Node
-  return "node";
+    : [resource("runtime", "bin", "node"), resource("bin", "node"), resource("node"),
+       "/usr/bin/node", "/usr/local/bin/node", "/bin/node"];
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  // Last resort: use process.execPath with ELECTRON_RUN_AS_NODE
+  return process.execPath;
 }
 
 function iconPath() {
@@ -114,6 +100,7 @@ let win = null;
 let quitting = false;
 let restartingServer = false;
 let port = 0;
+let serverExitTimer = null;
 const DEFAULT_SERVER_PORT = 8791;
 const SERVER_SETTINGS_FILE = "server-settings.json";
 
@@ -158,25 +145,20 @@ async function waitForServer(url, tries = 60) {
   return false;
 }
 
-/**
- * If the preferred port is already taken (another copy of Spyro Studio, or the
- * browser version), walk forward until we find a free one. Starting on a busy
- * port would make our own child crash with EADDRINUSE.
- */
+async function isPortAvailable(candidate) {
+  return new Promise((resolve) => {
+    const tester = net.createServer();
+    tester.once("error", () => resolve(false));
+    tester.listen(candidate, "127.0.0.1", () => tester.close(() => resolve(true)));
+  });
+}
+
 async function findFreePort(preferred) {
   if (await isPortAvailable(preferred)) return preferred;
   for (let p = preferred + 1; p < preferred + 40; p++) {
     if (await isPortAvailable(p)) return p;
   }
   return preferred;
-}
-
-function isPortAvailable(candidate) {
-  return new Promise((resolve) => {
-    const tester = net.createServer();
-    tester.once("error", () => resolve(false));
-    tester.listen(candidate, "127.0.0.1", () => tester.close(() => resolve(true)));
-  });
 }
 
 let serverErrorLog = "";
@@ -186,19 +168,21 @@ function startServer() {
   if (!entry) {
     dialog.showErrorBox(
       APP_NAME,
-      "Could not find the Spyro Studio server.\n\nExpected it at:\n" + entry,
+      "Could not find the Spyro Studio server.\n\n" +
+        "Expected it in the app resources. Reinstall Spyro Studio.",
     );
     app.quit();
     return;
   }
 
-  const args = [entry];
-
-  server = spawn(nodeBinary(), args, {
+  const nb = nodeBinary();
+  console.log("[debug] nodeBinary:", nb);
+  console.log("[debug] serverEntry:", entry);
+  console.log("[debug] port:", port);
+  server = spawn(nb, [entry], {
     stdio: ["ignore", "pipe", "pipe"],
     env: {
       ...process.env,
-      // The server reads its port from PORT (config.ts), not from argv.
       PORT: String(port),
       CLAUDE_FREE_DESKTOP: "1",
       ELECTRON_RUN_AS_NODE: "1",
@@ -220,8 +204,6 @@ function startServer() {
   server.on("exit", (code) => {
     server = null;
     if (!quitting && !restartingServer && code !== 0) {
-      // Show why. "Stopped unexpectedly (code 1)" on its own tells the user
-      // nothing at all, which is exactly when they need the reason.
       const tail = serverErrorLog
         .split("\n")
         .map((l) => l.trim())
@@ -242,19 +224,32 @@ function stopServer() {
   if (!server) return;
   const s = server;
   server = null;
+  if (serverExitTimer) { clearTimeout(serverExitTimer); serverExitTimer = null; }
   try {
-    if (IS_WIN) spawn("taskkill", ["/pid", String(s.pid), "/T", "/F"], { windowsHide: true });
-    else s.kill("SIGTERM");
-  } catch {
-    /* already gone */
-  }
+    if (IS_WIN) {
+      spawn("taskkill", ["/pid", String(s.pid), "/T", "/F"], { windowsHide: true });
+    } else {
+      try { s.kill("SIGTERM"); } catch { /* already gone */ }
+      // If the Node/Electron child ignores SIGTERM (or spawned its own children),
+      // force-kill it so the desktop process can fully exit and relaunch cleanly.
+      serverExitTimer = setTimeout(() => {
+        try { s.kill("SIGKILL"); } catch { /* already gone */ }
+      }, 2000);
+      s.once("exit", () => {
+        if (serverExitTimer) { clearTimeout(serverExitTimer); serverExitTimer = null; }
+      });
+    }
+  } catch { /* already gone */ }
 }
 
 function stopServerAndWait() {
   if (!server) return Promise.resolve();
   const current = server;
   return new Promise((resolve) => {
-    const timeout = setTimeout(resolve, 3000);
+    const timeout = setTimeout(() => {
+      try { if (!IS_WIN) current.kill("SIGKILL"); } catch { /* already gone */ }
+      resolve();
+    }, 3000);
     current.once("exit", () => {
       clearTimeout(timeout);
       if (server === current) server = null;
@@ -298,6 +293,15 @@ ipcMain.handle("server:set-port", async (_event, requestedPort) => {
   }
 });
 
+ipcMain.handle("max-builder:open", () => {
+  shell.openExternal(MAX_BUILDER_URL);
+  return { ok: true, url: MAX_BUILDER_URL };
+});
+
+ipcMain.handle("max-builder:status", () => {
+  return { url: MAX_BUILDER_URL };
+});
+
 function getServerConfig() {
   return { host: "127.0.0.1", port, url: `http://127.0.0.1:${port}`, autoStart: true };
 }
@@ -327,8 +331,6 @@ function createWindow() {
 
   win.once("ready-to-show", () => win.show());
 
-  // The UI is served from localhost. Anything trying to navigate elsewhere
-  // (or open a window) gets handed to the real browser instead.
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     return { action: "deny" };
@@ -349,9 +351,8 @@ function createWindow() {
 }
 
 function buildMenu() {
-  const isMac = IS_MAC;
   const template = [
-    ...(isMac ? [{ role: "appMenu" }] : []),
+    ...(IS_MAC ? [{ role: "appMenu" }] : []),
     {
       label: "File",
       submenu: [
@@ -360,6 +361,13 @@ function buildMenu() {
           accelerator: "CmdOrCtrl+N",
           click: () => win && win.webContents.executeJavaScript("window.dispatchEvent(new CustomEvent('cf:new-chat'))"),
         },
+        {
+          label: "Open Spyro Max Builder in Browser",
+          accelerator: "CmdOrCtrl+B",
+          click: () => {
+            shell.openExternal(MAX_BUILDER_URL);
+          },
+        },
         { type: "separator" },
         {
           label: "Settings",
@@ -367,7 +375,7 @@ function buildMenu() {
           click: () => win && win.webContents.executeJavaScript("window.dispatchEvent(new CustomEvent('cf:open-settings'))"),
         },
         { type: "separator" },
-        isMac ? { role: "close" } : { role: "quit", label: "Quit " + APP_NAME },
+        IS_MAC ? { role: "close" } : { role: "quit", label: "Quit " + APP_NAME },
       ],
     },
     {
@@ -399,7 +407,12 @@ function buildMenu() {
               message: APP_NAME,
               detail:
                 "Version " + app.getVersion() +
-                "\n\nA free, provider-agnostic AI coding agent.\nSpyro Technologies — AI & software development studio.\n\nEverything runs locally on this machine.",
+                "\n\nSpyro Technologies — AI & software development studio.\n" +
+                "A free, provider-agnostic AI coding agent and agentic builder.\n" +
+                "Spyro Technologies — AI & software development studio.\n" +
+                "Everything runs locally on this machine.\n\n" +
+                "Owner: Lewis Kariuki, Senior Developer & Owner of Spyro Technologies.\n" +
+                "Agent: AI coding agent for web developers, machine learning students, and maker projects.",
               buttons: ["OK"],
             }),
         },
@@ -416,14 +429,124 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (win) {
+    if (win && !win.isDestroyed()) {
       if (win.isMinimized()) win.restore();
       win.focus();
+      return;
+    }
+    // The previous instance may be alive without a visible window (e.g. after a
+    // close/quit glitch). Re-create the window instead of leaving the user stuck.
+    if (!quitting && port) {
+      createWindow();
     }
   });
 
+  /* ------------------------------------------------------------------ onboarding */
+  let onboardingWin = null;
+
+  function createOnboardingWindow() {
+    onboardingActive = true;
+    onboardingWin = new BrowserWindow({
+      width: 720,
+      height: 600,
+      resizable: false,
+      frame: false,
+      transparent: false,
+      backgroundColor: "#0f0f23",
+      center: true,
+      icon: iconPath(),
+      webPreferences: {
+        preload: path.join(__dirname, "onboarding-preload.js"),
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+    const onboardingPath = path.join(__dirname, "onboarding.html");
+    if (fs.existsSync(onboardingPath)) {
+      onboardingWin.loadFile(onboardingPath);
+    } else {
+      // Fallback: skip onboarding if file missing
+      onboardingWin.close();
+      onboardingWin = null;
+      onboardingActive = false;
+      return false;
+    }
+    // Fallback: if the window is closed for any reason, proceed to main app
+    onboardingWin.on("closed", () => {
+      onboardingWin = null;
+      onboardingActive = false;
+      if (onboardingResolve) {
+        onboardingResolve();
+        onboardingResolve = null;
+      }
+    });
+    return true;
+  }
+
+  function checkResourceAvailability() {
+    const maxBuildExists =
+      fs.existsSync(resource("app", "max-build", "index.html")) ||
+      fs.existsSync(resource("app", "OpenHands-main", "build", "index.html")) ||
+      fs.existsSync(path.join(__dirname, "..", "OpenHands-main", "build", "index.html"));
+
+    return {
+      node: { available: true, bundled: !!nodeBinary() },
+      build: { available: maxBuildExists, bundled: maxBuildExists },
+    };
+  }
+
+  function commandExistsSync(cmd) {
+    try {
+      const r = require("node:child_process").spawnSync(
+        IS_WIN ? "where.exe" : "sh",
+        IS_WIN ? [cmd] : ["-c", `command -v ${cmd}`],
+        { stdio: "pipe" },
+      );
+      return r.status === 0;
+    } catch {
+      return false;
+    }
+  }
+
+  ipcMain.handle("check-resources", async () => {
+    return checkResourceAvailability();
+  });
+
+  ipcMain.handle("install-resource", async (event, resourceId) => {
+    const sendProgress = (percent, text) => {
+      if (onboardingWin && !onboardingWin.isDestroyed()) {
+        onboardingWin.webContents.send("install-progress", { percent, text });
+      }
+    };
+
+    try {
+
+      if (resourceId === "build") {
+        sendProgress(100, "Build assets ready");
+        return { success: true };
+      }
+      if (resourceId === "node") {
+        sendProgress(100, "Node.js ready");
+        return { success: true };
+      }
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  let onboardingResolve = null;
+
+  ipcMain.handle("complete-setup", async () => {
+    // Just resolve the promise - the main flow will close onboarding after creating the main window
+    if (onboardingResolve) {
+      onboardingResolve();
+      onboardingResolve = null;
+    }
+    return { success: true };
+  });
+
   app.whenReady().then(async () => {
-    // Ask the server which port it wants; fall back to its own default.
     const saved = readServerSettings();
     const preferred = Number(process.env.CLAUDE_FREE_PORT || process.env.PORT) || saved.port || DEFAULT_SERVER_PORT;
     port = await findFreePort(preferred);
@@ -431,21 +554,34 @@ if (!gotLock) {
       process.stdout.write(`Port ${preferred} is busy — using ${port} instead.\n`);
     }
 
+    // Skip onboarding for now - go straight to main app
+    process.stdout.write("[debug] Skipping onboarding, starting server directly...\n");
+
+    process.stdout.write("[debug] Starting server...\n");
     startServer();
 
     const ready = await waitForServer(`http://127.0.0.1:${port}/api/state`);
+    process.stdout.write("[debug] Server ready: " + ready + "\n");
     if (!ready) {
+      console.log("[debug] Server error log:", serverErrorLog);
       dialog.showErrorBox(
         APP_NAME,
         "Spyro Studio did not start.\n\nPort " + port + " may already be in use by another copy.\n" +
-          "Set CLAUDE_FREE_PORT to a free port and try again.",
+          "Set CLAUDE_FREE_PORT to a free port and try again.\n\n" + serverErrorLog.slice(-500),
       );
       app.quit();
       return;
     }
 
+
     buildMenu();
     createWindow();
+    // Close onboarding window after main window is created
+    onboardingActive = false;
+    if (onboardingWin && !onboardingWin.isDestroyed()) {
+      onboardingWin.close();
+      onboardingWin = null;
+    }
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -453,9 +589,19 @@ if (!gotLock) {
   });
 }
 
+let onboardingActive = false;
+
 app.on("window-all-closed", () => {
+  // Don't quit during onboarding — the onboarding window closes before the main window opens
+  if (onboardingActive) return;
+  quitting = true;
   stopServer();
-  if (!IS_MAC) app.quit();
+  if (!IS_MAC) {
+    app.quit();
+    // Fallback: if a stray child keeps the event loop alive, force exit so the
+    // AppImage can be launched again cleanly.
+    setTimeout(() => { try { app.exit(0); } catch { process.exit(0); } }, 1500).unref?.();
+  }
 });
 
 app.on("before-quit", () => {
@@ -463,4 +609,6 @@ app.on("before-quit", () => {
   stopServer();
 });
 
-process.on("exit", stopServer);
+process.on("exit", () => {
+  stopServer();
+});

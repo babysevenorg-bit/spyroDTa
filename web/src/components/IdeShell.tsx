@@ -10,6 +10,7 @@ import { pickEntryFiles, type TreeNode } from "../lib/entryfiles";
 import { type IdeSettings } from "./IdeSettings";
 import { Icon, type IconName } from "./Icon";
 import { Tooltip } from "./Tooltip";
+import type { ShellInfo } from "../types";
 
 /* ------------------------------------------------------------------ types */
 
@@ -55,7 +56,7 @@ export interface IdeProps {
   chatOpen: boolean;
   onToggleChat: () => void;
   /** Live shells so the terminal panel reflects reality. */
-  shells: { id: string; command: string; done?: boolean; exitCode?: number | null; tail?: string }[];
+  shells: ShellInfo[];
   /** Start a command in the IDE terminal. */
   onShellStart: (command: string, cwd: string, terminalId: string, sudoPassword?: string) => void;
   /** Streamed output for this terminal. */
@@ -70,6 +71,7 @@ export interface IdeProps {
   fsTick?: number;
   /** The paths from the most recent change, so the IDE can reveal them. */
   fsChange?: { paths: string[]; at: number };
+  aiWriting?: boolean;
   /**
    * The live preview. In VS Code a preview is an editor tab, not a panel that
    * squeezes the layout — so it opens beside your files inside the editor area
@@ -143,7 +145,7 @@ function saveSavedTabs(cwd: string, paths: string[]): void {
  */
 export function IdeShell(props: IdeProps) {
   const { cwd, chat, chatOpen, onToggleChat, shells, onOpenFullChat } = props;
-  const { onShellStart, shellOutput, shellRunning, shellCwd, previewUrl, onClosePreview, onUrlChange, settings, onOpenSettings, onRunFile, onOpenServer, fsTick = 0, fsChange } = props;
+  const { onShellStart, shellOutput, shellRunning, shellCwd, previewUrl, onClosePreview, onUrlChange, settings, onOpenSettings, onRunFile, onOpenServer, fsTick = 0, fsChange, aiWriting = false } = props;
   const { statusLine, statusLineError } = props;
   const onShellKill = props.onShellKill;
   const fontSize = settings?.["editor.fontSize"] ?? 12.5;
@@ -1481,7 +1483,7 @@ export function IdeShell(props: IdeProps) {
             {docErr && <div className="ide-empty">{docErr}</div>}
             {tab === PREVIEW_TAB && previewUrl && (
               <div className="ide-preview-host">
-                <PreviewPanel url={previewUrl} onClose={() => { setPinned(false); onClosePreview(); }} onUrlChange={onUrlChange} />
+                <PreviewPanel url={previewUrl} cwd={cwd} onClose={() => { setPinned(false); onClosePreview(); }} onUrlChange={onUrlChange} shells={shells} shellOutput={shellOutput} shellRunning={shellRunning} shellCwd={shellCwd} onShellStart={(command, shellCwdPath, terminalId) => onShellStart(command, shellCwdPath, terminalId)} onShellKill={onShellKill} fsTick={fsTick} fsChange={fsChange} aiWriting={aiWriting} />
               </div>
             )}
             {tab === DIFF_TAB && diffFile && (

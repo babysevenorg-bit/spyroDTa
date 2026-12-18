@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { DragonMark } from "./DragonMark";
 import { Icon, type IconName } from "./Icon";
 
-export type ErrorKind = "rate_limit" | "auth" | "quota" | "network" | "model" | "unknown";
+export type ErrorKind = "rate_limit" | "auth" | "quota" | "network" | "model" | "busy" | "unknown";
 
 export interface ErrorInfo {
   kind: ErrorKind;
@@ -22,6 +22,16 @@ export interface ErrorInfo {
 export function classifyError(raw: string, provider?: string): ErrorInfo {
   const s = raw || "";
   const lower = s.toLowerCase();
+
+  if (/agent is already running|stop the current run before starting another session/.test(lower)) {
+    return {
+      kind: "busy",
+      title: "Spyro is still working",
+      detail: "A task is already active. Stop it here to start another session.",
+      actions: [],
+      raw: s,
+    };
+  }
 
   // Providers report resets differently: "resets 14:32", "2026-10-19T00:00:00Z",
   // or a unix epoch. Prefer a full timestamp, then a clock time.
@@ -143,10 +153,23 @@ const ICON: Record<ErrorKind, IconName> = {
   auth: "key",
   network: "network",
   model: "model",
+  busy: "stop",
   unknown: "warning",
 };
 
-export function ErrorDialog({ info, onClose }: { info: ErrorInfo | null; onClose: () => void }) {
+export function ErrorDialog({
+  info,
+  onClose,
+  onStop,
+  runLocation,
+  runTask,
+}: {
+  info: ErrorInfo | null;
+  onClose: () => void;
+  onStop?: () => void;
+  runLocation?: string;
+  runTask?: string;
+}) {
   useEffect(() => {
     if (!info) return;
     const onKey = (e: KeyboardEvent) => {
@@ -174,6 +197,17 @@ export function ErrorDialog({ info, onClose }: { info: ErrorInfo | null; onClose
 
         <p className="err-detail">{info.detail}</p>
 
+        {info.kind === "busy" && (
+          <div className="err-active-run">
+            <strong>Active task</strong>
+            {runLocation && <span>{runLocation}</span>}
+            {runTask && <p title={runTask}>{runTask}</p>}
+            <button type="button" className="err-stop-action" onClick={() => { onStop?.(); onClose(); }}>
+              <Icon name="stop" size={15} /> Stop current run
+            </button>
+          </div>
+        )}
+
         {info.retryAfter && (
           <div className="err-retry">
             <strong>Resets at {info.retryAfter}</strong>
@@ -181,14 +215,14 @@ export function ErrorDialog({ info, onClose }: { info: ErrorInfo | null; onClose
           </div>
         )}
 
-        <div className="err-actions">
+        {info.actions.length > 0 && <div className="err-actions">
           <div className="err-actions-title">What to do</div>
           <ul>
             {info.actions.map((a, i) => (
               <li key={i}>{a}</li>
             ))}
           </ul>
-        </div>
+        </div>}
 
         {info.raw && (
           <details className="err-raw">

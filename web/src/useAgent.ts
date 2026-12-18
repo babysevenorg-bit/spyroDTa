@@ -122,6 +122,9 @@ export function useAgent() {
   const [shellRunning, setShellRunning] = useState<Record<string, string | null>>({});
   /** The working directory each terminal is in, so `cd` sticks between commands. */
   const [shellCwd, setShellCwd] = useState<Record<string, string>>({});
+  const ptyHandlersRef = useRef<Record<string, { write: (d: string) => void; reset: () => void; onExit?: (code: number | null) => void }>>({});
+  const [ptyExits, setPtyExits] = useState<Record<string, number | null>>({});
+  const [ptySessions, setPtySessions] = useState<Array<{ id: string; cwd: string; done: boolean; exitCode: number | null; createdAt: number; lastOutputAt: number; cols: number; rows: number }>>([]);
   const [plugins, setPlugins] = useState<string[]>([]);
   const [lastError, setLastError] = useState<string | null>(null);
   const [todos, setTodos] = useState<Todo[]>([]);
@@ -173,6 +176,7 @@ export function useAgent() {
   const [statusLineError, setStatusLineError] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const localConnectionRef = useRef(false);
   const pendingOutbound = useRef<Record<string, any>[]>([]);
   const workspaceWaiters = useRef(new Map<AgentWorkspace, () => void>());
   const sessionWaiter = useRef<(() => void) | null>(null);
@@ -230,6 +234,7 @@ export function useAgent() {
       const msg = JSON.parse(ev.data);
       switch (msg.type) {
         case "hello":
+          localConnectionRef.current = msg.isLocal === true;
           setModel(msg.model);
           setPresets(msg.presets || []);
           setAutoApprove(msg.autoApprove);
@@ -242,6 +247,7 @@ export function useAgent() {
           if (msg.sessions) setSessions(msg.sessions);
           if (msg.currentSessionId) setCurrentSessionId(msg.currentSessionId);
           if (msg.workspace) setWorkspace(msg.workspace);
+          setRunning(Boolean(msg.running));
           if (msg.permissions) setPermissionsState(msg.permissions);
           if (msg.shells) setShells(msg.shells);
           if (msg.commands) setCommands(msg.commands);
@@ -260,6 +266,19 @@ export function useAgent() {
           if (msg.usage) setUsage(msg.usage);
           if (typeof msg.cost === "number") setCost(msg.cost);
           if (typeof msg.statusLine === "string") setStatusLineCommand(msg.statusLine);
+          if (msg.isLocal === true) {
+            if (msg.workspace === "ide") {
+              // Migrate installs whose last active workspace was the retired
+              // IDE into Build, keeping the old IDE session saved on disk.
+              ws.send(JSON.stringify({ type: "swap_surface", surface: "build" }));
+            } else {
+              // The server owns the active session and may have restored a
+              // newer build after a restart. Use browser storage only as a
+              // fallback for servers that do not announce one.
+              const savedSessionId = msg.currentSessionId || localStorage.getItem("cf-active-session");
+              if (savedSessionId) ws.send(JSON.stringify({ type: "load_session", id: savedSessionId }));
+            }
+          }
           break;
         case "fs_change":
           // The workspace changed underneath us. Carry the paths, not just a
@@ -296,6 +315,27 @@ export function useAgent() {
             setShellCwd((c) => ({ ...c, [msg.terminalId]: msg.cwd }));
           }
           break;
+        case "pty_started": {
+          setPtyExits((p) => ({ ...p, [msg.id]: null }));
+          const h = ptyHandlersRef.current[msg.id];
+          if (h && msg.replay) { h.reset(); h.write(msg.replay); }
+          break;
+        }
+        case "pty_output": {
+          const h = ptyHandlersRef.current[msg.id];
+          if (h && typeof msg.data === "string") h.write(msg.data);
+          break;
+        }
+        case "pty_exit": {
+          setPtyExits((p) => ({ ...p, [msg.id]: msg.exitCode ?? null }));
+          const h = ptyHandlersRef.current[msg.id];
+          if (h?.onExit) h.onExit(msg.exitCode ?? null);
+          break;
+        }
+        case "pty_sessions": {
+          if (Array.isArray(msg.sessions)) setPtySessions(msg.sessions);
+          break;
+        }
         case "state":
           if (msg.cwd) setCwd(msg.cwd);
           if (msg.workspace) setWorkspace(msg.workspace);
@@ -415,6 +455,10 @@ export function useAgent() {
           setCurrentSessionId(msg.id);
           if (msg.workspace) setWorkspace(msg.workspace);
           if (msg.cwd) setCwd(msg.cwd);
+          if (localConnectionRef.current && msg.id) {
+            localStorage.setItem("cf-active-session", msg.id);
+            localStorage.setItem("cf-active-workspace", msg.workspace || msg.surface || "ask");
+          }
           seenToolIds.current.clear();
           const converted = (msg.messages || [])
             .map((m: StoredMessage): ChatItem | null => {
@@ -709,11 +753,58 @@ export function useAgent() {
         case "artifact":
           if (typeof msg.path === "string" && typeof msg.name === "string" &&
               !msg.path.startsWith("/") && !msg.path.split(/[\\/]/).includes("..")) {
-            push({ kind: "artifact", path: msg.path, name: msg.name, mime: String(msg.mime || "application/octet-stream"), size: Number(msg.size) || 0 });
+            const artifact = { kind: "artifact" as const, path: msg.path, name: msg.name, mime: String(msg.mime || "application/octet-stream"), size: Number(msg.size) || 0 };
+            setItems((prev) => {
+              const existing = prev.findIndex((item) => item.kind === "artifact" && (
+                item.path === artifact.path || (item.name === artifact.name && item.name.toLowerCase().endsWith(".xlsx"))
+              ));
+              if (existing < 0) return [...prev, artifact];
+              return prev.map((item, index) => index === existing ? artifact : item);
+            });
           }
           break;
         case "diff":
           if (msg.callId) updateTool(msg.callId, { diff: msg.diff });
+          break;
+        case "web_image_results":
+          if (typeof msg.callId === "string" && Array.isArray(msg.images)) {
+            const images = msg.images.filter((image: any) => {
+              try { return [image.imageUrl, image.thumbnailUrl, image.sourceUrl].every((value) => { const url = new URL(value); return url.protocol === "https:" || url.protocol === "http:"; }); }
+              catch { return false; }
+            });
+            updateTool(msg.callId, { images });
+          }
+          break;
+        case "web_images":
+          if (typeof msg.id === "string" && Array.isArray(msg.images)) {
+            const images = msg.images.filter((image: any) => {
+              try { return [image.imageUrl, image.thumbnailUrl, image.sourceUrl].every((value) => { const url = new URL(value); return url.protocol === "https:" || url.protocol === "http:"; }); }
+              catch { return false; }
+            });
+            if (images.length) {
+              const item: ChatItem = { kind: "images", id: msg.id, query: String(msg.query || ""), images };
+              setItems((prev) => {
+                const existing = prev.findIndex((entry) => entry.kind === "images" && entry.id === item.id);
+                if (existing < 0) return [...prev, item];
+                return prev.map((entry, index) => index === existing ? item : entry);
+              });
+            }
+          }
+          break;
+        case "web_video_results":
+          if (typeof msg.callId === "string" && Array.isArray(msg.videos)) {
+            updateTool(msg.callId, { videos: msg.videos });
+          }
+          break;
+        case "web_suggestions":
+          if (typeof msg.id === "string" && Array.isArray(msg.suggestions)) {
+            const item: ChatItem = { kind: "suggestions", id: msg.id, query: String(msg.query || ""), suggestions: msg.suggestions.map((value: any) => String(value)) };
+            setItems((prev) => {
+              const existing = prev.findIndex((entry) => entry.kind === "suggestions" && entry.id === item.id);
+              if (existing < 0) return [...prev, item];
+              return prev.map((entry, index) => (index === existing ? item : entry));
+            });
+          }
           break;
         case "approval_request":
           push({ kind: "approval", id: msg.id, name: msg.name, args: msg.args, preview: msg.preview, requiresPassword: msg.requiresPassword === true });
@@ -732,6 +823,10 @@ export function useAgent() {
           break;
 
         case "error":
+          if (localConnectionRef.current && /session not found/i.test(String(msg.message || ""))) {
+            localStorage.removeItem("cf-active-session");
+            localStorage.removeItem("cf-active-workspace");
+          }
           setLastError(msg.message);
           push({ kind: "error", text: msg.message });
           break;
@@ -773,12 +868,31 @@ export function useAgent() {
     ) => {
       if ((!text.trim() && !images?.length && !documents?.length) || running || sessionLoading) return;
       const mid = `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-      const attachmentNames = [
-        ...(images || []).map((image) => image.name),
-        ...(documents || []).map((file) => file.name),
+      const attachments = [
+        ...(images || []).map((image) => ({
+          name: image.name,
+          kind: "image" as const,
+          mediaType: image.media_type,
+          dataUrl: `data:${image.media_type};base64,${image.data}`,
+          size: image.size,
+        })),
+        ...(documents || []).map((file) => {
+          const isVideo = file.kind === "video";
+          const isPdf = file.kind === "pdf";
+          const mediaType = isPdf ? "application/pdf" : isVideo ? (file.name.toLowerCase().endsWith(".webm") ? "video/webm" : "video/mp4") : "text/plain";
+          // Only keep dataUrl for video preview (needed for playback). PDFs/txt show as cards.
+          const dataUrl = isVideo && file.data ? `data:${mediaType};base64,${file.data}` : undefined;
+          return {
+            name: file.name,
+            kind: (isVideo ? "video" : isPdf ? "pdf" : file.kind === "text" ? "text" : "file") as "video" | "pdf" | "text" | "file",
+            mediaType,
+            dataUrl,
+            size: file.size,
+          };
+        }),
       ];
-      const displayText = text.trim() || (attachmentNames.length ? "Please review the attached file(s)." : "");
-      push({ kind: "user", text: displayText, id: mid, attachments: attachmentNames });
+      const displayText = text.trim() || (attachments.length ? "Please review the attached file(s)." : "");
+      push({ kind: "user", text: displayText, id: mid, attachments });
       const sent = send({
         type: "user_message",
         text,
@@ -832,6 +946,21 @@ export function useAgent() {
     (id: string, signal?: "SIGINT" | "SIGKILL" | "SIGTERM") => send({ type: "shell_kill", id, signal }),
     [send],
   );
+  const shellInput = useCallback(
+    (id: string, input: string) => send({ type: "shell_input", id, input }),
+    [send],
+  );
+  const ptyStart = useCallback(
+    (id: string, cwd?: string, cols?: number, rows?: number) => send({ type: "pty_start", id, cwd, cols, rows }),
+    [send],
+  );
+  const ptyInput = useCallback((id: string, input: string) => send({ type: "pty_input", id, input }), [send]);
+  const ptyResize = useCallback((id: string, cols: number, rows: number) => send({ type: "pty_resize", id, cols, rows }), [send]);
+  const ptyKill = useCallback((id: string) => send({ type: "pty_kill", id }), [send]);
+  const ptyList = useCallback(() => send({ type: "pty_list" }), [send]);
+  const registerPty = useCallback((id: string, handlers: { write: (d: string) => void; reset: () => void; onExit?: (code: number | null) => void }) => {
+    ptyHandlersRef.current[id] = handlers;
+  }, []);
 
   /** Park/restore the other surface's conversation (chat <-> ide). */
   const swapSurface = useCallback((surface: Exclude<AgentWorkspace, "legacy">) => {
@@ -906,7 +1035,7 @@ export function useAgent() {
 
   const listSessions = useCallback(() => send({ type: "list_sessions" }), [send]);
 
-  const newSession = useCallback(async (targetWorkspace?: Exclude<AgentWorkspace, "legacy">) => {
+  const newSession = useCallback(async (targetWorkspace?: Exclude<AgentWorkspace, "legacy">, preserveCwd = false) => {
     setItems([]);
     setTodos([]);
     setUsage({ promptTokens: 0, completionTokens: 0, totalTokens: 0 });
@@ -918,7 +1047,7 @@ export function useAgent() {
         reject(new Error("Timed out creating the new session."));
       }, 15_000);
       sessionWaiter.current = () => { clearTimeout(timer); resolve(); };
-      send({ type: "new_session", ...(targetWorkspace ? { workspace: targetWorkspace } : {}) });
+      send({ type: "new_session", ...(targetWorkspace ? { workspace: targetWorkspace } : {}), ...(preserveCwd ? { preserveCwd: true } : {}) });
     });
   }, [send]);
 
@@ -1079,9 +1208,18 @@ export function useAgent() {
     swapSurface,
     shellStart,
     shellKill,
+    shellInput,
     shellOutput,
     shellRunning,
     shellCwd,
+    ptyStart,
+    ptyInput,
+    ptyResize,
+    ptyKill,
+    ptyList,
+    registerPty,
+    ptyExits,
+    ptySessions,
     reasoning,
     reasoningEffort,
     setReasoningEffort,

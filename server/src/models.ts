@@ -5,6 +5,39 @@ export interface RemoteModel {
   name?: string;
   context?: number;
   free?: boolean;
+  /** Provider-reported or conservative catalog hints; absence means unknown. */
+  capabilities?: ModelCapabilities;
+}
+
+export interface ModelCapabilities {
+  text?: boolean;
+  imageInput?: boolean;
+  imageGeneration?: boolean;
+  videoInput?: boolean;
+  videoGeneration?: boolean;
+  audio?: boolean;
+}
+
+function modelCapabilities(model: any, provider: string, id: string): ModelCapabilities | undefined {
+  const architecture = model.architecture || model.capabilities || {};
+  const input = architecture.input_modalities || model.input_modalities || [];
+  const output = architecture.output_modalities || model.output_modalities || [];
+  const inputKinds = new Set(Array.isArray(input) ? input.map((value: unknown) => String(value).toLowerCase()) : []);
+  const outputKinds = new Set(Array.isArray(output) ? output.map((value: unknown) => String(value).toLowerCase()) : []);
+  const normalized = `${id} ${model.name || ""}`.toLowerCase();
+  // NVIDIA's OpenAI-compatible /models response commonly omits modality
+  // metadata. Keep this list to documented chat models so the UI can identify
+  // models that accept images/video without treating every NIM as a chat LLM.
+  const nvidiaVisionChat = provider === "nvidia" && /(?:kimi-k(?:2\.5|3\.1)|cosmos3-nano-reasoner|paligemma|nemotron.*(?:vl|vision)|llama.*vision)/.test(normalized);
+  const nvidiaVideoChat = provider === "nvidia" && /(?:kimi-k(?:2\.5|3\.1)|cosmos3-nano-reasoner|paligemma|nemotron-?3\.5.*super.*vl|nemotron.*super.*vl.*3\.5)/.test(normalized);
+  const imageGeneration = outputKinds.has("image") || /(?:flux|stable-diffusion|imagegen|imagen|dall-e)/.test(normalized);
+  const videoGeneration = outputKinds.has("video") || /(?:video-generation|stable-video|sora|veo|cosmos-predict)/.test(normalized);
+  const videoInput = inputKinds.has("video") || nvidiaVideoChat || /(?:video|omni)/.test(normalized) && /(?:vision|vl|omni)/.test(normalized);
+  const imageInput = inputKinds.has("image") || nvidiaVisionChat || /(?:vision|vl|llava|pixtral|nemotron.*vl|omni)/.test(normalized);
+  const audio = inputKinds.has("audio") || outputKinds.has("audio") || /(?:audio|speech|parakeet|canary)/.test(normalized);
+  const text = outputKinds.has("text") || (!imageGeneration && !videoGeneration && provider !== "nvidia") || /(?:nemotron|llama|qwen|deepseek|mistral|gemma|gpt|claude|kimi|phi|cosmos.*reasoner|paligemma)/.test(normalized);
+  const result: ModelCapabilities = { text, imageInput, imageGeneration, videoInput, videoGeneration, audio };
+  return Object.values(result).some(Boolean) ? result : undefined;
 }
 
 interface ListOpts {
@@ -70,6 +103,7 @@ async function listOpenAICompat({ provider, baseUrl, apiKey, timeoutMs }: ListOp
         name: m.name || id,
         context: m.context_length || m.context || undefined,
         free,
+        capabilities: modelCapabilities(m, provider, id),
       };
     })
     .filter((m) => m.id);
@@ -86,6 +120,7 @@ async function listOllama({ baseUrl, timeoutMs }: ListOpts): Promise<RemoteModel
     name: m.name,
     context: m.details?.context_length || undefined,
     free: true,
+    capabilities: modelCapabilities(m, "ollama", m.name),
   }));
 }
 
@@ -106,5 +141,6 @@ async function listAnthropic({ baseUrl, apiKey, timeoutMs }: ListOpts): Promise<
     id: m.id,
     name: m.display_name || m.id,
     free: false,
+    capabilities: modelCapabilities(m, "anthropic", m.id),
   }));
 }

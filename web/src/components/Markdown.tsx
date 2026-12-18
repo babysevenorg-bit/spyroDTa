@@ -48,6 +48,8 @@ function inline(s: string, keyBase: string): ReactNode[] {
       if (mm) {
         nodes.push(isInlineVideo(mm[2])
           ? <InlineVideo key={key} title={mm[1] || "Video preview"} src={mm[2]} />
+          : isInlineHtmlPreview(mm[2])
+            ? <InlineHtmlPreview key={key} title={mm[1] || "Preview"} src={mm[2]} />
           : <InlineImage key={key} alt={mm[1]} src={mm[2]} />);
       } else {
         nodes.push(tok);
@@ -57,6 +59,11 @@ function inline(s: string, keyBase: string): ReactNode[] {
       const href = mm?.[2] || "#";
       if (isInlineVideo(href)) {
         nodes.push(<InlineVideo key={key} title={mm?.[1] || "Video preview"} src={href} />);
+        last = m.index + tok.length;
+        continue;
+      }
+      if (isInlineHtmlPreview(href)) {
+        nodes.push(<InlineHtmlPreview key={key} title={mm?.[1] || "Preview"} src={href} />);
         last = m.index + tok.length;
         continue;
       }
@@ -427,7 +434,33 @@ function linkWorkspaceArtifacts(text: string, cwd?: string): string {
 }
 
 function isInlineVideo(src: string): boolean {
-  return src.startsWith("/preview/") && /\.(mp4|webm)(?:[?#]|$)/i.test(src);
+  if (/\.(mp4|webm)(?:[?#]|$)/i.test(src)) {
+    if (src.startsWith("/preview/") || src.startsWith("/media/")) return true;
+    try {
+      const url = new URL(src, window.location.href);
+      if (url.origin === window.location.origin) return true;
+      if (/^https?:$/i.test(url.protocol) && /\.(mp4|webm)(?:[?#]|$)/i.test(url.pathname)) return true;
+    } catch { /* ignore */ }
+  }
+  return false;
+}
+
+function isInlineHtmlPreview(src: string): boolean {
+  if (!/\.(html?|svg)(?:[?#]|$)/i.test(src)) return false;
+  if (src.startsWith("/preview/")) return true;
+  try {
+    const url = new URL(src, window.location.href);
+    return url.origin === window.location.origin && (url.pathname.startsWith("/preview/") || /\.(html?|svg)$/i.test(url.pathname));
+  } catch { return false; }
+}
+
+function InlineHtmlPreview({ title, src }: { title: string; src: string }) {
+  return (
+    <span className="markdown-video-wrap">
+      <iframe title={title} src={src} sandbox="allow-scripts allow-same-origin" style={{ width: "100%", minHeight: 420, border: "1px solid rgba(0,0,0,0.08)", borderRadius: 12, background: "#fff", colorScheme: "light" }} />
+      <span className="markdown-video-title">{title}</span>
+    </span>
+  );
 }
 
 function isInlineSvg(src: string): boolean {
@@ -453,12 +486,12 @@ function InlineVideo({ title, src }: { title: string; src: string }) {
  * Without this, every delta re-rendered and re-parsed the whole transcript,
  * which gets noticeably sluggish in long sessions.
  */
-export const Markdown = memo(function Markdown({ text, cwd }: { text: string; cwd?: string }) {
+export const Markdown = memo(function Markdown({ text, cwd, font }: { text: string; cwd?: string; font?: string }) {
   const blocks = useMemo(() => splitCode(text).map((block) =>
     block.type === "text" ? { ...block, content: linkWorkspaceArtifacts(block.content, cwd) } : block,
   ), [text, cwd]);
   return (
-    <div className="markdown">
+    <div className="markdown" style={font ? { fontFamily: font } : undefined}>
       {blocks.map((b, i) =>
         b.type === "code" && b.lang?.toLowerCase() === "mermaid" ? (
           <MermaidBlock key={i} source={b.content} />

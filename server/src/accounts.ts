@@ -20,7 +20,7 @@ export interface Account {
   salt: string;
   createdAt: number;
   onboarded: boolean;
-  chosenMode?: "chat" | "ide" | "idea";
+  chosenMode?: "chat" | "ide" | "idea" | "max";
 }
 
 interface File extends Account {

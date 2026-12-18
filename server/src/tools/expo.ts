@@ -52,7 +52,7 @@ function detectReactNativeProject(dir: string): boolean {
 export const expoStartTool: Tool = {
   name: "expo_start",
   description:
-    "Start an Expo development server. Returns the QR code URL and server URL for Expo Go. Use tunnel: true for external access.",
+    "Start an Expo development server. Returns LAN/exp:// URLs and a QR code for Expo Go scanning. Use tunnel: true for external access.",
   parameters: {
     type: "object",
     properties: {
@@ -72,11 +72,16 @@ export const expoStartTool: Tool = {
     }
 
     const port = args.port ?? 8081;
+    const { networkInterfaces } = await import("node:os");
+    const nets = networkInterfaces();
+    const lanIps = Object.values(nets).flat().filter((n: any) => n && n.family === "IPv4" && !n.internal).map((n: any) => n.address);
+    const lanIp = lanIps[0] || "127.0.0.1";
+    const lanUrl = `http://${lanIp}:${port}`;
+    const expUrl = `exp://${lanIp}:${port}`;
 
-    if (args.background !== false) {
-      const projectDir = args.path ? resolve(ctx.cwd, args.path) : ctx.cwd;
+    const start = () => {
       const id = `expo_${Date.now()}`;
-      const child = spawn("npx", ["expo", "start", ...(args.clear ? ["--clear"] : []), ...(args.tunnel ? ["--tunnel"] : []), "--port", String(port)], {
+      const child = spawn("npx", ["expo", "start", ...(args.clear ? ["--clear"] : []), ...(args.tunnel ? ["--tunnel"] : ["--host", "lan"]), "--port", String(port)], {
         cwd: projectDir,
         env: { ...process.env, PYTHONUNBUFFERED: "1" },
         detached: true,
@@ -84,10 +89,25 @@ export const expoStartTool: Tool = {
       });
       child.unref();
       expoProcesses.set(id, child);
-      return `Started Expo dev server (PID ${child.pid}) on port ${port}. Use expo_qr to get the QR code for Expo Go.`;
+      return child.pid;
+    };
+
+    let qrMd = "";
+    try {
+      const QR = (await import("qrcode")).default;
+      const savePath = join(projectDir, "assets", "generated", `expo-qr-${port}.png`);
+      mkdirSync(join(savePath, ".."), { recursive: true });
+      await QR.toFile(savePath, expUrl, { type: "png", width: 512, margin: 2, errorCorrectionLevel: "M" });
+      const rel = savePath.startsWith(ctx.cwd) ? savePath.slice(ctx.cwd.length + 1) : savePath;
+      qrMd = `\nQR (scan in Expo Go): /preview/${rel.split("/").map(encodeURIComponent).join("/")}\nSaved: ${rel}`;
+    } catch {}
+
+    if (args.background !== false) {
+      const pid = start();
+      return `Started Expo dev server (PID ${pid}) on port ${port}.\nLAN: ${lanUrl}\nExpo Go (exp://): ${expUrl}${qrMd}\n\nScan the QR with Expo Go (phone must be on same Wi‑Fi/LAN). The Spyro Studio QR popup should also appear.`;
     } else {
-      const result = await runInDir(projectDir, "npx", ["expo", "start", ...(args.clear ? ["--clear"] : []), ...(args.tunnel ? ["--tunnel"] : []), "--port", String(port)], 5000);
-      return `Expo output:\n${result.stdout}\n${result.stderr}`;
+      const result = await runInDir(projectDir, "npx", ["expo", "start", ...(args.clear ? ["--clear"] : []), ...(args.tunnel ? ["--tunnel"] : ["--host", "lan"]), "--port", String(port)], 5000);
+      return `Expo output:\n${result.stdout}\n${result.stderr}\nLAN: ${lanUrl}\nExpo Go (exp://): ${expUrl}${qrMd}`;
     }
   },
 };
@@ -118,7 +138,8 @@ export const expoQrTool: Tool = {
     });
 
     const rel = savePath.startsWith(ctx.cwd) ? savePath.slice(ctx.cwd.length + 1) : savePath;
-    return `QR code saved to ${rel}\nScan with Expo Go app: ${args.url}\nPreview: /preview/${rel.split("/").map(encodeURIComponent).join("/")}`;
+    const preview = `/preview/${rel.split("/").map(encodeURIComponent).join("/")}`;
+    return `QR code saved to ${rel}\nScan with Expo Go app: ${args.url}\nQR image: ${preview}\n\n![Expo Go QR](${preview})`;
   },
 };
 

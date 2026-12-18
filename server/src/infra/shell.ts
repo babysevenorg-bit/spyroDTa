@@ -259,6 +259,13 @@ export function shellEnvironment(
   const env = { ...source };
   delete env.PORT;
   delete env.CLAUDE_FREE_PORT;
+  // These values identify Spyro's own listeners. Never leak them into project
+  // installs, shells, or dev servers; only the reserved-port list is public.
+  delete env.SPYRO_API_URL;
+  delete env.SPYRO_SERVER_PORT;
+  delete env.SPYRO_WEB_PORT;
+  delete env.SPYRO_BUILDER_PORT;
+  delete env.BUILDER_PORT;
   // Keep the app's reserved ports visible to project launchers without
   // inheriting the port Spyro itself uses as the project's PORT.
   Object.assign(env, overrides);

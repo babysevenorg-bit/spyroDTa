@@ -1,0 +1,48 @@
+{
+  "name": "Spyro Automation (Hybrid Scheduler)",
+  "nodes": [
+    {
+      "parameters": {"rule": {"interval": [{"field": "cronExpression", "expression": "0 9,13,18 * * *"}]}},
+      "id": "cron1",
+      "name": "Daily Sections (9am/1pm/6pm)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [260, 260]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "spyro-automation-trigger",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook1",
+      "name": "Manual Trigger Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [260, 460]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8791/api/automations/run-next",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"automationId\":\"{{$json.body?.automationId || $json.automationId || 'REPLACE_WITH_AUTOMATION_ID'}}\",\"source\":\"n8n\"}",
+        "options": {}
+      },
+      "id": "http1",
+      "name": "Spyro Run Next Task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [560, 360]
+    }
+  ],
+  "connections": {
+    "Daily Sections (9am/1pm/6pm)": {"main": [[{"node": "Spyro Run Next Task", "type": "main", "index": 0}]]},
+    "Manual Trigger Webhook": {"main": [[{"node": "Spyro Run Next Task", "type": "main", "index": 0}]]}
+  },
+  "active": false,
+  "settings": {},
+  "versionId": "2"
+}

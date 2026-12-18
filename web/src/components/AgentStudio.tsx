@@ -18,7 +18,22 @@ const RUN_COPY: Record<RunKind, { title: string; hint: string; placeholder: stri
   ideas: { title: "Explore and shape an idea", hint: "It grounds suggestions in the project and can turn the direction you choose into a real task.", placeholder: "What do you want to improve or explore?…", icon: "sparkles" },
 };
 
+const QUICK_PROMPTS: Record<RunKind, string[]> = {
+  build: ["Add a simple feature to this project and explain the files changed.", "Improve the UI layout and make it responsive."],
+  debug: ["Find why the app fails to start and fix it.", "Investigate this error and propose a concrete fix."],
+  review: ["Review this project for bugs, security issues, and regressions.", "Review the most recent changes and list actionable findings."],
+  test: ["Run the relevant tests/checks and report failures.", "Check build, lint, and tests for this project."],
+  research: ["Compare the best implementation options for this feature and cite sources.", "Research the root cause and recommend the safest approach."],
+  ideas: ["Suggest 3 high-impact improvements for this project.", "Turn this idea into a small implementation plan."],
+};
+
 const ACTIONS = Object.keys(RUN_COPY) as RunKind[];
+
+const AGENT_WORK: Record<string, string> = {
+  kiki: "Improves the full user journey, interface clarity, accessibility, and responsive states. Build runs return reviewable UI changes; review runs return prioritized findings.",
+  max: "Traces bugs to their cause and delivers scoped implementation fixes, integrations, and evidence from relevant checks.",
+  nexus: "Maps architecture, dependencies, technical options, and edge cases into evidence based recommendations and integration notes.",
+};
 
 export function AgentStudio({
   cwd,
@@ -120,6 +135,7 @@ export function AgentStudio({
   useEffect(() => { void refresh(); }, []);
 
   const selected = profiles.find((profile) => profile.name === selectedName) || null;
+  const workSummary = selected ? AGENT_WORK[selected.name.toLowerCase()] : undefined;
   const selectedTools = useMemo(() => selected?.tools?.length ? selected.tools : availableTools, [selected, availableTools]);
 
   const capabilities = useMemo(() => {
@@ -159,8 +175,8 @@ export function AgentStudio({
       <div className="agent-studio-heading">
         <div>
           <div className="agent-studio-eyebrow">SPYRO · SPECIALIST WORKSPACES</div>
-          <h1>Put your agents to work.</h1>
-          <p>Delegate real project work: build, debug, review, research, and verify. Track the run and inspect what changed.</p>
+          <h1>Meet your agents.</h1>
+          <p>Pick a specialist, give it a real task, and watch the run in chat. Build/debug run in an isolated copy; review stays read-only.</p>
         </div>
         <div className="agent-studio-project"><span>ACTIVE PROJECT</span><strong title={cwd}>{cwd || "Choose a project"}</strong></div>
       </div>
@@ -190,7 +206,7 @@ export function AgentStudio({
                 <div className="agent-studio-profile-title"><div><span className="agent-beta-pill">BETA</span>{selected.model && <span className="agent-studio-model">{selected.model}</span>}</div><h2>{selected.name}</h2><p>{selected.title || selected.description}</p><div className="agent-studio-traits">{(selected.traits || []).map((trait) => <span key={trait}>{trait}</span>)}</div></div>
               </div>
               <div className="agent-studio-workspace">
-                <div className="agent-studio-brief"><div className="agent-studio-orbit"><span>{selected.name.slice(0, 1).toUpperCase()}</span><i /><b /></div><div><span>READY TO COLLABORATE</span><p>{selected.description}</p></div></div>
+                <div className="agent-studio-brief"><div className="agent-studio-orbit"><span>{selected.name.slice(0, 1).toUpperCase()}</span><i /><b /></div><div><span>WHAT {selected.name.toUpperCase()} DELIVERS</span><p>{workSummary || selected.description}</p></div></div>
                 <div className="agent-studio-capability-list" aria-label={`${selected.name} capabilities`}>
                   {capabilities.map((capability) => <span key={capability.label}><Icon name={capability.icon} size={14} />{capability.label}</span>)}
                 </div>
@@ -198,6 +214,11 @@ export function AgentStudio({
                   <div className="agent-studio-section-head"><div><span>CHOOSE AN ACTION</span><h3>{RUN_COPY[kind].title}</h3></div><span className="agent-studio-scope"><Icon name="lock" size={13} /> {cwd ? "Separate project copy" : "Choose a project first"}</span></div>
                   <div className="agent-studio-run-tabs">{ACTIONS.map((option) => <button key={option} className={kind === option ? "active" : ""} onClick={() => setKind(option)}><Icon name={RUN_COPY[option].icon} size={14} />{RUN_COPY[option].title.replace(" something", "").replace(" the project", "")}</button>)}</div>
                   <p>{RUN_COPY[kind].hint}</p>
+                  <div className="agent-studio-quick-prompts" aria-label="Quick prompts">
+                    {QUICK_PROMPTS[kind].map((prompt) => (
+                      <button key={prompt} type="button" onClick={() => setRequest(prompt)}>{prompt}</button>
+                    ))}
+                  </div>
                   <textarea value={request} onChange={(e) => setRequest(e.target.value)} placeholder={RUN_COPY[kind].placeholder} rows={3} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) launch(); }} />
                   <div className="agent-studio-run-foot"><small>⌘/Ctrl + Enter to start · progress and tool activity appear in chat</small><button disabled={busy || !cwd || !getLaunchRequest()} onClick={launch}>{busy ? "Spyro is busy" : "Start " + RUN_COPY[kind].title.toLowerCase()}<Icon name="arrow" size={14} /></button></div>
                 </div>
@@ -221,6 +242,14 @@ export function AgentStudio({
           </> : <p className="agent-studio-review-copy">No uncommitted file changes were found in this run.</p>}
           {workMessage && !workFiles.length && <p className="agent-studio-review-copy">{workMessage}</p>}
         </section>
+      )}
+      {work && (
+        <div className={`agent-studio-live-run ${work.status}`}>
+          <span className="agent-studio-live-dot" />
+          <strong>{work.name}</strong>
+          <span>{work.status === "working" ? (work.activity?.detail || work.description || "Working…") : work.status}</span>
+          {work.workspaceDir && <button onClick={() => onOpenWorkspace?.(work.workspaceDir!)}>Open workspace</button>}
+        </div>
       )}
       <footer className="agent-studio-footer"><span><Icon name="lock" size={13} /> Runs use Spyro’s existing tool permissions and approval flow.</span><span>Beta agents may use additional model tokens.</span></footer>
     </section>
